@@ -1,3 +1,4 @@
+import { NextResponse } from "next/server";
 import { z } from "zod";
 
 const DEFAULT_BACKEND_URL = "http://127.0.0.1:8000";
@@ -14,15 +15,24 @@ export const BackendHealthSchema = z.object({
 
 export type BackendHealth = z.infer<typeof BackendHealthSchema>;
 
-function getBackendBaseUrl(): string {
+export const SAFE_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+
+export function getBackendBaseUrl(): string {
   const raw = process.env.BACKEND_API_URL?.trim() || DEFAULT_BACKEND_URL;
   return raw.replace(/\/+$/, "");
 }
 
-function getBackendHeaders(includeApiKey: boolean): HeadersInit {
+export function hasBackendApiKey(): boolean {
+  return Boolean(process.env.BACKEND_API_KEY?.trim());
+}
+
+export function getBackendHeaders(includeApiKey: boolean, jsonBody = false): HeadersInit {
   const headers: Record<string, string> = {
     Accept: "application/json",
   };
+  if (jsonBody) {
+    headers["Content-Type"] = "application/json";
+  }
   if (includeApiKey) {
     const apiKey = process.env.BACKEND_API_KEY?.trim();
     if (apiKey) {
@@ -45,4 +55,60 @@ export async function fetchBackendHealth(): Promise<BackendHealth> {
 
   const json: unknown = await response.json();
   return BackendHealthSchema.parse(json);
+}
+
+export async function proxyAllowlistedJson(
+  backendPath: string,
+  options: { method?: "GET" | "POST"; body?: unknown } = {},
+): Promise<NextResponse> {
+  if (!hasBackendApiKey()) {
+    return NextResponse.json(
+      {
+        detail:
+          "Server configuration missing BACKEND_API_KEY in frontend environment. Set BACKEND_API_KEY in frontend/.env.local.",
+      },
+      { status: 503 },
+    );
+  }
+
+  const method = options.method ?? "GET";
+  try {
+    const response = await fetch(`${getBackendBaseUrl()}${backendPath}`, {
+      method,
+      headers: getBackendHeaders(true, options.body !== undefined),
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      cache: "no-store",
+    });
+
+    const data: unknown = await response.json().catch(() => ({
+      detail: `Backend returned non-JSON response (${response.status}).`,
+    }));
+
+    return NextResponse.json(data, { status: response.status });
+  } catch {
+    return NextResponse.json(
+      { detail: "FastAPI backend is unreachable from Next.js server." },
+      { status: 503 },
+    );
+  }
+}
+
+export async function fetchBackendProtectedJson<T>(backendPath: string): Promise<T> {
+  if (!hasBackendApiKey()) {
+    throw new Error("Missing BACKEND_API_KEY in Next.js server environment.");
+  }
+  const response = await fetch(`${getBackendBaseUrl()}${backendPath}`, {
+    method: "GET",
+    headers: getBackendHeaders(true),
+    cache: "no-store",
+  });
+  const data: unknown = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const detail =
+      typeof data === "object" && data !== null && "detail" in data
+        ? String((data as { detail: unknown }).detail)
+        : `Backend error (${response.status})`;
+    throw new Error(detail);
+  }
+  return data as T;
 }
