@@ -1,6 +1,6 @@
 # Prewise LeadOS — Deterministic Lead Scoring Rubric
 
-**Rubric Version:** `v1.0` ([scoring.py](file:///home/cherry/leadPilot%20AI/backend/app/scoring.py))  
+**Rubric Version:** `v1.0` ([scoring.py](../backend/app/scoring.py))
 Scoring is executed strictly in deterministic Python over validated `ExtractedLeadFields` and `CanonicalLead` facts—never delegated to an LLM.
 
 ## 1. Signal Weights & Multipliers (`0 / 0.5 / 1.0`)

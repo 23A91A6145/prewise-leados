@@ -1,16 +1,16 @@
 # Prewise LeadOS — Prompt Pack & Extraction Contract
 
-All prompt assets reside under [prompts/](file:///home/cherry/leadPilot%20AI/prompts/) and are loaded dynamically by [prompts.py](file:///home/cherry/leadPilot%20AI/backend/app/llm/prompts.py) and [followups.py](file:///home/cherry/leadPilot%20AI/backend/app/followups.py).
+All prompt assets reside under [prompts/](../prompts/) and are loaded dynamically by [prompts.py](../backend/app/llm/prompts.py) and [followups.py](../backend/app/followups.py).
 
 ## 1. Versioned Extraction Prompts
 
-- **Prompt A (`v1`) — [extraction_v1.md](file:///home/cherry/leadPilot%20AI/prompts/extraction_v1.md):** Baseline structured extraction prompt targeting `ExtractedLeadFields`. Establishes `<untrusted_lead_data>` separation and prohibits following customer scoring commands.
-- **Prompt B (`v2`) — [extraction_v2.md](file:///home/cherry/leadPilot%20AI/prompts/extraction_v2.md):** Hardened default prompt adding strict zero-fabrication rules (`null` when budget/timeline/authority are unstated), exact verbatim substring requirements for `evidence_quotes`, and explicit uncertainty calibration (`>= 0.50` for ambiguous/short inputs).
-- **Changelog:** Tracked in [PROMPT_CHANGELOG.md](file:///home/cherry/leadPilot%20AI/prompts/PROMPT_CHANGELOG.md).
+- **Prompt A (`v1`) — [extraction_v1.md](../prompts/extraction_v1.md):** Baseline structured extraction prompt targeting `ExtractedLeadFields`. Establishes `<untrusted_lead_data>` separation and prohibits following customer scoring commands.
+- **Prompt B (`v2`) — [extraction_v2.md](../prompts/extraction_v2.md):** Hardened default prompt adding strict zero-fabrication rules (`null` when budget/timeline/authority are unstated), exact verbatim substring requirements for `evidence_quotes`, and explicit uncertainty calibration (`>= 0.50` for ambiguous/short inputs).
+- **Changelog:** Tracked in [PROMPT_CHANGELOG.md](../prompts/PROMPT_CHANGELOG.md).
 
 ## 2. Extraction Output Schema (`ExtractedLeadFields`)
 
-Defined in [schemas.py](file:///home/cherry/leadPilot%20AI/backend/app/schemas.py) (`schema_version="v1"`, `extra="forbid"`):
+Defined in [schemas.py](../backend/app/schemas.py) (`schema_version="v1"`, `extra="forbid"`):
 - `need_summary`, `business_objective`
 - `budget_amount_or_range`, `budget_currency`
 - `timeline`, `decision_maker_evidence`, `is_decision_maker`
@@ -28,7 +28,7 @@ Defined in [schemas.py](file:///home/cherry/leadPilot%20AI/backend/app/schemas.p
 
 ## 4. Approved Follow-Up Templates
 
-[followup_template.md](file:///home/cherry/leadPilot%20AI/prompts/followup_template.md) (`Template Version: v1`) is the single source of truth parsed by `load_followup_templates()`:
+[followup_template.md](../prompts/followup_template.md) (`Template Version: v1`) is the single source of truth parsed by `load_followup_templates()`:
 - `PROPOSE_CONSULTATION`: Proposes a discovery call on Microsoft Teams or Google Meet (asks for 2–3 preferred slots; never fabricates confirmed calendar invites).
 - `QUEUE_WARM_FOLLOWUP`: Acknowledges enquiry and invites additional priority context.
 - `REQUEST_CLARIFICATION`: Inserts up to 2 deterministic clarification questions covering missing budget, timeline, scope, or decision authority.

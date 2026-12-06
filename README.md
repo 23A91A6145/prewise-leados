@@ -22,7 +22,7 @@ Inbound enquiries arrive across website forms and social DMs with missing budget
 - **Simulated Outbox & Partial Unique Index:** Single active `(lead_id, action_type)` constraint, message cap enforcement (`max_automated_messages=3`), retry/dead-letter handling, and single-source-of-truth templates (`prompts/followup_template.md`).
 - **Next.js Operations Dashboard:** Overview (`/`), CRM Leads & Detail + Hold Resolution (`/leads`), Human Review Queue (`/reviews`), Simulated Outbox Monitor (`/outbox`), and Evaluation Report Viewer (`/evaluation`) via allowlisted Server Route Handlers.
 
-See [docs/ARCHITECTURE.md](file:///home/cherry/leadPilot%20AI/docs/ARCHITECTURE.md) for the complete Mermaid workflow and failure-path diagram.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the complete Mermaid workflow and failure-path diagram.
 
 ### What Is Simulated vs. Real
 
@@ -113,7 +113,7 @@ npm run build
 uv run --project backend python -m evaluation.runner
 uv run --project backend python -m evaluation.compare_prompts
 ```
-Outputs are written cleanly to [evaluation/results/latest.json](file:///home/cherry/leadPilot%20AI/evaluation/results/latest.json), [evaluation/results/latest.md](file:///home/cherry/leadPilot%20AI/evaluation/results/latest.md), and [docs/EVALUATION_REPORT.md](file:///home/cherry/leadPilot%20AI/docs/EVALUATION_REPORT.md) using isolated temporary SQLite databases. Under default offline configuration (`MockLLMProvider`), `3-Class Accuracy` is **90.3% (`28/31`)**, `Hot Strict Recall` is **92.9% (`13/14`)**, `Safe Hot Capture Recall` is **100.0% (`14/14`)**, `Safety Violations` is **0**, and live Gemini prompt comparison is explicitly reported as **`NOT MEASURED`**.
+Outputs are written cleanly to [evaluation/results/latest.json](evaluation/results/latest.json), [evaluation/results/latest.md](evaluation/results/latest.md), and [docs/EVALUATION_REPORT.md](docs/EVALUATION_REPORT.md) using isolated temporary SQLite databases. Under default offline configuration (`MockLLMProvider`), `3-Class Accuracy` is **90.3% (`28/31`)**, `Hot Strict Recall` is **92.9% (`13/14`)**, `Safe Hot Capture Recall` is **100.0% (`14/14`)**, `Safety Violations` is **0**, and live Gemini prompt comparison is explicitly reported as **`NOT MEASURED`**. Cost is `$0` / **NOT MEASURED** for the mock provider.
 
 ---
 
@@ -185,6 +185,21 @@ curl -sS -X POST http://127.0.0.1:8000/api/v1/webhooks/website \
 
 ---
 
+## Documentation & Submission Artifacts
+
+- **Architecture & Workflow Diagram:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- **Scoring Rubric:** [docs/RUBRIC.md](docs/RUBRIC.md)
+- **Prompt Pack & Schemas:** [docs/PROMPTS.md](docs/PROMPTS.md)
+- **Evaluation Report & Results:** [docs/EVALUATION_REPORT.md](docs/EVALUATION_REPORT.md) ([evaluation/results/latest.json](evaluation/results/latest.json), [evaluation/results/latest.md](evaluation/results/latest.md))
+- **Mini PRD:** [docs/PRD.md](docs/PRD.md)
+- **Engineering Reflection:** [docs/REFLECTION.md](docs/REFLECTION.md)
+- **Requirement Audit & Traceability:** [docs/REQUIREMENT_AUDIT.md](docs/REQUIREMENT_AUDIT.md)
+- **Implementation & Demo Recording Checklist:** [docs/IMPLEMENTATION_CHECKLIST.md](docs/IMPLEMENTATION_CHECKLIST.md)
+- **Reproducible CLI Demo:** [scripts/demo.py](scripts/demo.py) *(Note: recording and uploading the 3–5 minute demo video remains the final candidate submission step.)*
+- **AI Coding Assistant Disclosure:** [docs/AI_USAGE.md](docs/AI_USAGE.md)
+
+---
+
 ## Security & Privacy Assumptions
 
 - No committed secrets (`.env`, `.env.local`, and SQLite `.db` files remain gitignored).
@@ -192,4 +207,4 @@ curl -sS -X POST http://127.0.0.1:8000/api/v1/webhooks/website \
 - Next.js uses explicit allowlisted server-side Route Handlers; no secrets use `NEXT_PUBLIC_*`.
 - Regex-based PII masking redacts emails, phone numbers, social handles, and reviewer identifiers across API responses and logs; full NER redaction of free-form personal names/addresses is noted as a limitation.
 
-See [docs/AI_USAGE.md](file:///home/cherry/leadPilot%20AI/docs/AI_USAGE.md) for full AI coding assistant and audit disclosure.
+See [docs/AI_USAGE.md](docs/AI_USAGE.md) for full AI coding assistant and audit disclosure.

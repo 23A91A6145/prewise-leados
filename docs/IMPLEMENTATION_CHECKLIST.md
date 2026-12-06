@@ -2,7 +2,7 @@
 
 **Project:** Prewise LeadOS  
 **Time Budget:** 270 minutes (4.5 hours)  
-**Current Checkpoint:** All Phases Complete (Part 3 Final Remediation, Phase 5 Evaluation Harness, Phase 6 Operations Dashboard, Phase 7 Mandatory Documentation & Demo Script)
+**Current Checkpoint:** Code, evaluation harness, dashboard, and docs complete (Remaining candidate submission task: record & upload the 3–5 minute demo video)
 
 ---
 
@@ -82,7 +82,8 @@ All 8 corrections below are mandatory architectural constraints for Phases 2–6
 ### P1 — Operations Dashboard & Complete Documentation
 - [x] Explicit allowlisted Next.js Route Handlers (`/api/health`, `/api/overview`, `/api/leads`, `/api/leads/[leadId]`, `/api/leads/[leadId]/resolve-hold`, `/api/reviews`, `/api/reviews/[reviewId]/assign`, `/api/reviews/[reviewId]/decision`, `/api/outbox`, `/api/outbox/process`, `/api/evaluation`) + 5 dashboard pages (`/`, `/leads`, `/reviews`, `/outbox`, `/evaluation`).
 - [x] `README.md`, `docs/ARCHITECTURE.md` (Mermaid + failure paths), `docs/RUBRIC.md`, `docs/PROMPTS.md`, `docs/EVALUATION_REPORT.md`, `docs/PRD.md`, `docs/REFLECTION.md`, `docs/AI_USAGE.md`.
-- [x] Reproducible CLI walkthrough (`scripts/demo.py`) + verification (`pytest`, `ruff check`, `alembic check`, `tsc --noEmit`, `npm run lint`, `npm run build`).
+- [x] **Code Deliverables Complete:** CLI walkthrough (`scripts/demo.py`) + verification (`pytest`, `ruff check`, `alembic check`, `tsc --noEmit`, `npm run lint`, `npm run build`).
+- [ ] **Remaining Submission Task:** Record and upload the 3–5 minute demo video using Section 3 below.
 
 ### P2 — Deferred Future Enhancements
 - [ ] Recharts charts beyond clean Tailwind metric/confusion tables.
@@ -91,9 +92,9 @@ All 8 corrections below are mandatory architectural constraints for Phases 2–6
 
 ---
 
-## 3. Reproducible 3–5 Minute Demo Video Checklist
+## 3. Candidate Demo Video Recording Checklist (Remaining Submission Task)
 
-1. **Architecture & Safety Overview (30s):** Show [README.md](file:///home/cherry/leadPilot%20AI/README.md) & [docs/ARCHITECTURE.md](file:///home/cherry/leadPilot%20AI/docs/ARCHITECTURE.md) Mermaid flow.
+1. **Architecture & Safety Overview (30s):** Show [README.md](../README.md) & [ARCHITECTURE.md](ARCHITECTURE.md) Mermaid flow.
 2. **CLI End-to-End Walkthrough (90s):** Run `uv run --project backend python scripts/demo.py` demonstrating:
    - HOT website lead (extraction, evidence quotes, score 100/100, `PROPOSE_CONSULTATION` simulated proposal).
    - WARM Instagram lead (`NEEDS_CLARIFICATION` with missing budget/timeline).
