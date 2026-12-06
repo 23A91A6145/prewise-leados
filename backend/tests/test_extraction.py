@@ -1,15 +1,20 @@
 """Tests for versioned prompts, mock/Gemini providers, evidence quotes, and retry handling."""
 
+import json
+from unittest.mock import MagicMock, patch
+
+import httpx
 import pytest
 
 from app.config import Settings
 from app.llm.base import (
     LLMConfigurationError,
     LLMMalformedOutputError,
+    LLMRateLimitError,
     LLMTimeoutError,
 )
-from app.llm.factory import get_llm_provider
-from app.llm.gemini import GeminiLLMProvider
+from app.llm.factory import get_llm_provider, get_llm_provider_status
+from app.llm.gemini import GeminiLLMProvider, build_gemini_response_schema
 from app.llm.mock import MockLLMProvider
 from app.llm.prompts import load_prompt_template, render_extraction_prompt, verify_evidence_quotes
 from app.schemas import CanonicalLead, ExtractedLeadFields, LeadSource
@@ -87,3 +92,85 @@ def test_custom_error_types_exist_for_timeout_and_malformed() -> None:
     """Timeout and malformed exceptions inherit from expected standard types."""
     assert issubclass(LLMTimeoutError, TimeoutError)
     assert issubclass(LLMMalformedOutputError, ValueError)
+    assert issubclass(LLMRateLimitError, RuntimeError)
+
+
+def test_gemini_provider_schema_rate_limit_and_mock_fallback() -> None:
+    """Gemini schema avoids unsupported keywords, handles 429 cleanly, and falls back safely."""
+    schema = build_gemini_response_schema()
+    schema_text = json.dumps(schema)
+    assert "$defs" not in schema_text
+    assert "anyOf" not in schema_text
+    assert "additionalProperties" not in schema_text
+
+    # Safe fallback in factory when gemini selected without keys
+    fallback_cfg = Settings(
+        _env_file=None,
+        llm_provider="gemini",
+        gemini_api_key="",
+        gemini_model="",
+        llm_fallback_to_mock=True,
+    )
+    assert isinstance(get_llm_provider(fallback_cfg), MockLLMProvider)
+    status = get_llm_provider_status(fallback_cfg)
+    assert status["fallback_active"] is True
+    assert status["active_provider"] == "mock"
+
+    # Rate limit 429 raises LLMRateLimitError without leaking key
+    live_cfg = Settings(
+        _env_file=None,
+        llm_provider="gemini",
+        gemini_api_key="super-secret-gemini-key",
+        gemini_model="gemini-2.5-flash",
+    )
+    gemini = GeminiLLMProvider(live_cfg)
+    lead = CanonicalLead(source=LeadSource.WEBSITE, original_message="Need CRM integration.")
+
+    mock_resp_429 = MagicMock(spec=httpx.Response)
+    mock_resp_429.status_code = 429
+    with patch("app.llm.gemini.httpx.Client") as mock_client:
+        mock_client.return_value.__enter__.return_value.post.return_value = mock_resp_429
+        with pytest.raises(LLMRateLimitError):
+            gemini.extract_lead(lead)
+
+    # Valid structured JSON wrapped in markdown fences parses cleanly
+    fenced_body = {
+        "candidates": [
+            {
+                "content": {
+                    "parts": [
+                        {
+                            "text": (
+                                "```json\n"
+                                '{"need_summary": "CRM integration", "purchase_intent": "medium", '
+                                '"missing_fields": ["budget"], '
+                                '"evidence_quotes": ["Need CRM integration."], '
+                                '"extraction_uncertainty": 0.3}\n'
+                                "```"
+                            )
+                        }
+                    ]
+                }
+            }
+        ],
+        "usageMetadata": {
+            "promptTokenCount": 120,
+            "candidatesTokenCount": 40,
+            "totalTokenCount": 160,
+        },
+    }
+    mock_resp_200 = MagicMock(spec=httpx.Response)
+    mock_resp_200.status_code = 200
+    mock_resp_200.json.return_value = fenced_body
+    mock_resp_200.raise_for_status.return_value = None
+    with patch("app.llm.gemini.httpx.Client") as mock_client:
+        mock_client.return_value.__enter__.return_value.post.return_value = mock_resp_200
+        res = gemini.extract_lead(lead)
+        assert res.is_mock is False
+        assert res.provider == "gemini"
+        assert res.extracted.need_summary == "CRM integration"
+        assert res.token_usage == {
+            "prompt_tokens": 120,
+            "completion_tokens": 40,
+            "total_tokens": 160,
+        }

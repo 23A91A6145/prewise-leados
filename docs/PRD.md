@@ -17,6 +17,8 @@ Prewise handles inbound B2B technology-services enquiries arriving from website 
 
 ## 4. Automated Actions & Human Handover Policy
 - Outbound automation uses pre-approved templates only (`followup_template.md`), enforces a hard `MAX_AUTOMATED_MESSAGES=3` cap per lead, deduplicates active `(lead_id, action_type)` rows in SQLite, and re-verifies opt-out and `safety_hold` at delivery time.
+- **Consent & Recipient Gating Policy (Enforced):** Marketing follow-up actions (`PROPOSE_CONSULTATION`, `QUEUE_WARM_FOLLOWUP`, `GENERAL`) require both a verified channel recipient (`email`/`phone` for website; `instagram_sender_id`/`instagram_handle`/`email`/`phone` for Instagram) and explicit `consent_status=granted`, while preserving lead/activity/scoring records when gated. Direct inbound clarification (`REQUEST_CLARIFICATION`) remains permitted with a valid recipient unless `consent_status=opted_out`.
+- **Multi-Message Contradiction Policy:** Subsequent inbound turns never overwrite `leads.original_message`; chronological `fact_history` and `field_history` detect material conflicts (`budget`, `timeline`, `authority`, `service_need`), open a `HIGH` review, cancel active outbox items, and pause automation (`HANDED_OVER`).
 - Closing or rejecting a safety review **never** clears an active safety restriction automatically.
 
 ## 5. Proposed Success Metrics (Targets — Not Measured Production KPIs)

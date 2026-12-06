@@ -89,6 +89,15 @@ cd backend
 uv run python -m app.worker
 ```
 
+### Seed Isolated Synthetic CRM Demo Database (`prewise_demo.db`)
+```bash
+uv run --project backend python scripts/seed_demo.py --reset-demo-db
+```
+Creates/resets **only** `backend/prewise_demo.db` (`13` unique synthetic leads across HOT, WARM, COLD, Low-Confidence, Borderline, Injection Hold, Opt-Out, Invalid Recipient, Unknown Consent, and MemCorp Contradiction workflows; leaves `backend/prewise.db` untouched). Point FastAPI at it with:
+```bash
+cd backend && DATABASE_URL="sqlite:///./prewise_demo.db" uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
 ### Run Reproducible End-to-End Demo (3–5 Minute Walkthrough)
 ```bash
 uv run --project backend python scripts/demo.py
@@ -122,9 +131,10 @@ Outputs are written cleanly to [evaluation/results/latest.json](evaluation/resul
 | Method | Endpoint | Auth | Purpose |
 | --- | --- | --- | --- |
 | `GET` | `/api/v1/health` | Public | Service readiness, provider mode, DB health |
+| `GET` | `/api/v1/overview` | `X-API-Key` | Aggregate CRM/review/outbox totals, LLM readiness, masked recent activities |
 | `POST` | `/api/v1/webhooks/website` | `X-Webhook-Secret` | Website lead intake -> qualify -> route -> outbox/review |
 | `POST` | `/api/v1/webhooks/instagram` | `X-Webhook-Secret` | Simulated IG lead intake -> qualify -> route -> outbox/review |
-| `GET` | `/api/v1/leads` | `X-API-Key` | Filterable masked CRM leads (`category`, `status`, `source`) |
+| `GET` | `/api/v1/leads` | `X-API-Key` | Filterable & searchable masked CRM leads (`category`, `status`, `source`, `q`) |
 | `GET` | `/api/v1/leads/{lead_id}` | `X-API-Key` | Masked lead detail, signals, runs, activities, outbox, reviews |
 | `POST` | `/api/v1/leads/{lead_id}/resolve-hold` | `X-API-Key` | Explicitly clear handover `safety_hold` with human notes |
 | `GET` | `/api/v1/reviews` | `X-API-Key` | List human review items (`PENDING` default or `include_all=true`) |
@@ -161,15 +171,16 @@ curl -sS -X POST http://127.0.0.1:8000/api/v1/webhooks/website \
 ├── backend/
 │   ├── alembic/                  # SQLite/PostgreSQL schema migrations + safety backfills
 │   ├── app/
-│   │   ├── api/                  # FastAPI routers (health, webhooks, leads, reviews, outbox)
+│   │   ├── api/                  # FastAPI routers (health, overview, webhooks, leads, reviews, outbox)
 │   │   ├── llm/                  # Provider interface, prompts loader, mock & optional Gemini
 │   │   ├── dedup.py              # Event idempotency & cross-channel identity merging
-│   │   ├── followups.py          # Template rendering, outbox uniqueness, simulated worker
+│   │   ├── fact_history.py       # Multi-message fact provenance & contradiction detection
+│   │   ├── followups.py          # Template rendering, recipient/consent gates & outbox worker
 │   │   ├── guardrails.py         # Opt-out, injection, sensitive handovers, PII masking
 │   │   ├── scoring.py            # Deterministic 0-100 rubric & confidence calculation
 │   │   ├── state_machine.py      # Explicit lead status transition rules
 │   │   └── workflow.py           # Staged 3-phase orchestration (Stage 1 / Stage 2 / Stage 3)
-│   └── tests/                    # 90 pytest regression & concurrency tests
+│   └── tests/                    # 111 pytest regression, auth & E2E concurrency tests
 ├── evaluation/
 │   ├── dataset.json              # 42 synthetic labelled evaluation cases (7 categories)
 │   ├── runner.py                 # Isolated evaluation runner (latest.json / latest.md)
@@ -179,8 +190,9 @@ curl -sS -X POST http://127.0.0.1:8000/api/v1/webhooks/website \
 │   └── src/app/                  # Next.js 15 App Router dashboard & allowlisted /api/* routes
 ├── prompts/                      # Versioned extraction prompts (v1, v2) & followup template v1
 ├── scripts/
-│   └── demo.py                   # Self-contained offline demo script (isolated temp SQLite DB)
-└── docs/                         # ARCHITECTURE, RUBRIC, PROMPTS, EVALUATION_REPORT, PRD, REFLECTION, AI_USAGE
+│   ├── demo.py                   # Self-contained offline CLI demo (isolated temp SQLite DB)
+│   └── seed_demo.py              # Repeatable synthetic CRM demo seeder (backend/prewise_demo.db)
+└── docs/                         # Architecture, Rubric, Prompts, Evaluation, Audit, Manual QA & Demo docs
 ```
 
 ---
@@ -194,8 +206,11 @@ curl -sS -X POST http://127.0.0.1:8000/api/v1/webhooks/website \
 - **Mini PRD:** [docs/PRD.md](docs/PRD.md)
 - **Engineering Reflection:** [docs/REFLECTION.md](docs/REFLECTION.md)
 - **Requirement Audit & Traceability:** [docs/REQUIREMENT_AUDIT.md](docs/REQUIREMENT_AUDIT.md)
+- **Final Acceptance Audit:** [docs/FINAL_ACCEPTANCE_AUDIT.md](docs/FINAL_ACCEPTANCE_AUDIT.md)
+- **Manual QA Guide (Scenarios A–M):** [docs/MANUAL_QA_GUIDE.md](docs/MANUAL_QA_GUIDE.md)
+- **Demo Script & Recording Checklist:** [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md)
 - **Implementation & Demo Recording Checklist:** [docs/IMPLEMENTATION_CHECKLIST.md](docs/IMPLEMENTATION_CHECKLIST.md)
-- **Reproducible CLI Demo:** [scripts/demo.py](scripts/demo.py) *(Note: recording and uploading the 3–5 minute demo video remains the final candidate submission step.)*
+- **Reproducible CLI Demo & Seeder:** [scripts/demo.py](scripts/demo.py), [scripts/seed_demo.py](scripts/seed_demo.py) *(Note: recording and uploading the 3–5 minute demo video remains the final candidate submission step.)*
 - **AI Coding Assistant Disclosure:** [docs/AI_USAGE.md](docs/AI_USAGE.md)
 
 ---
@@ -204,7 +219,8 @@ curl -sS -X POST http://127.0.0.1:8000/api/v1/webhooks/website \
 
 - No committed secrets (`.env`, `.env.local`, and SQLite `.db` files remain gitignored).
 - Protected API routes fail closed when `APP_API_KEY` or `WEBHOOK_SECRET` are unset.
-- Next.js uses explicit allowlisted server-side Route Handlers; no secrets use `NEXT_PUBLIC_*`.
+- Next.js uses explicit allowlisted server-side Route Handlers; no secrets use `NEXT_PUBLIC_*`. Keep Next.js bound to `127.0.0.1` for local demos until an operator authentication/session gate is placed in front of dashboard routes.
+- Marketing follow-up actions (`PROPOSE_CONSULTATION`, `QUEUE_WARM_FOLLOWUP`, `GENERAL`) require both a verified channel recipient and explicit `consent_status=granted`; direct inbound `REQUEST_CLARIFICATION` requires a valid recipient and non-opted-out status while `OPTED_OUT` and `safety_hold` suppress all outbound activity.
 - Regex-based PII masking redacts emails, phone numbers, social handles, and reviewer identifiers across API responses and logs; full NER redaction of free-form personal names/addresses is noted as a limitation.
 
 See [docs/AI_USAGE.md](docs/AI_USAGE.md) for full AI coding assistant and audit disclosure.

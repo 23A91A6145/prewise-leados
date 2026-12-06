@@ -66,3 +66,19 @@ def test_api_key_dependency_fail_closed() -> None:
             test_client.get("/protected", headers={"X-API-Key": "api-secret-key"}).status_code
             == 200
         )
+
+
+def test_settings_supports_backend_api_key_fallback_and_strips_whitespace() -> None:
+    """Blank APP_API_KEY falls back to BACKEND_API_KEY and strips secret whitespace."""
+    fallback = Settings(_env_file=None, app_api_key="", backend_api_key="  shared-key-123  ")
+    assert fallback.app_api_key == "shared-key-123"
+
+    explicit = Settings(
+        _env_file=None,
+        app_api_key=" primary-key ",
+        backend_api_key="secondary-key",
+    )
+    assert explicit.app_api_key == "primary-key"
+
+    empty = Settings(_env_file=None, app_api_key="   ", backend_api_key="   ")
+    assert empty.app_api_key == ""

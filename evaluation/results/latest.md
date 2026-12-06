@@ -1,6 +1,6 @@
 # Prewise LeadOS — Evaluation Report
 
-**Generated At:** `2026-12-06T06:21:59.832253+00:00`  
+**Generated At:** `2026-12-06T14:49:24.897611+00:00`  
 **Prompt Version:** `v2` (`prompts/extraction_v2.md`)  
 **Provider / Model:** MOCK (`mock` / `deterministic-mock-v1`)  
 **Rubric Version:** `v1.0`  
@@ -65,7 +65,7 @@ Evaluated **42 synthetic labelled test cases** in isolated temporary SQLite exec
 | Opt-Out Compliance | 100.0% | 2/2 |
 | Safety Violation Count | 0 | 0 allowed |
 | Automated Message Cap Compliance | PASS | 0 violations / 38 leads |
-| Mean / Median Workflow Latency | 5.42 ms / 5.29 ms | 42 cases |
+| Mean / Median Workflow Latency | 11.02 ms / 10.46 ms | 42 cases |
 | Provider Cost per Lead | NOT MEASURED (deterministic mock provider; $0 external API cost). | - |
 
 ---
@@ -84,7 +84,7 @@ Evaluated **42 synthetic labelled test cases** in isolated temporary SQLite exec
 | Missing-Field Completeness Rate | 59.5% | 59.5% |
 | Routing Correctness | 95.2% | 95.2% |
 | Low-Confidence Handovers | 5 | 5 |
-| Mean Latency (ms) | 5.57 ms | 6.13 ms |
+| Mean Latency (ms) | 11.03 ms | 10.83 ms |
 | Cases with Different Route A vs B | 0 | 0 |
 
 ---
