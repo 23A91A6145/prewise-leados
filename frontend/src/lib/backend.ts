@@ -22,8 +22,16 @@ export function getBackendBaseUrl(): string {
   return raw.replace(/\/+$/, "");
 }
 
+function getServerApiKey(): string {
+  return (
+    process.env.BACKEND_API_KEY?.trim() ||
+    process.env.APP_API_KEY?.trim() ||
+    ""
+  );
+}
+
 export function hasBackendApiKey(): boolean {
-  return Boolean(process.env.BACKEND_API_KEY?.trim());
+  return Boolean(getServerApiKey());
 }
 
 export function getBackendHeaders(includeApiKey: boolean, jsonBody = false): HeadersInit {
@@ -34,12 +42,22 @@ export function getBackendHeaders(includeApiKey: boolean, jsonBody = false): Hea
     headers["Content-Type"] = "application/json";
   }
   if (includeApiKey) {
-    const apiKey = process.env.BACKEND_API_KEY?.trim();
+    const apiKey = getServerApiKey();
     if (apiKey) {
       headers["X-API-Key"] = apiKey;
     }
   }
   return headers;
+}
+
+export class BackendProxyError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "BackendProxyError";
+    this.status = status;
+  }
 }
 
 export async function fetchBackendHealth(): Promise<BackendHealth> {
@@ -95,20 +113,28 @@ export async function proxyAllowlistedJson(
 
 export async function fetchBackendProtectedJson<T>(backendPath: string): Promise<T> {
   if (!hasBackendApiKey()) {
-    throw new Error("Missing BACKEND_API_KEY in Next.js server environment.");
+    throw new BackendProxyError(
+      "Missing BACKEND_API_KEY in Next.js server environment.",
+      503,
+    );
   }
-  const response = await fetch(`${getBackendBaseUrl()}${backendPath}`, {
-    method: "GET",
-    headers: getBackendHeaders(true),
-    cache: "no-store",
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${getBackendBaseUrl()}${backendPath}`, {
+      method: "GET",
+      headers: getBackendHeaders(true),
+      cache: "no-store",
+    });
+  } catch {
+    throw new BackendProxyError("FastAPI backend is unreachable from Next.js server.", 503);
+  }
   const data: unknown = await response.json().catch(() => ({}));
   if (!response.ok) {
     const detail =
       typeof data === "object" && data !== null && "detail" in data
         ? String((data as { detail: unknown }).detail)
         : `Backend error (${response.status})`;
-    throw new Error(detail);
+    throw new BackendProxyError(detail, response.status);
   }
   return data as T;
 }

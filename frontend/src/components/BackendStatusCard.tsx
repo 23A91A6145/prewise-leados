@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Activity, RefreshCw, ShieldCheck, WifiOff } from "lucide-react";
 
+import { Button } from "@/components/ui";
+
 interface HealthState {
   status: string;
   app_name?: string;
@@ -39,76 +41,113 @@ export function BackendStatusCard() {
   }, [loadHealth]);
 
   const isHealthy = health?.status === "ok";
+  const isReachable = Boolean(health && health.status !== "unreachable" && health.database_status);
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+    <section className="surface-card p-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           {isHealthy ? (
-            <div className="rounded-lg bg-emerald-50 p-2.5 text-emerald-700">
-              <ShieldCheck className="h-5 w-5" />
+            <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-2 text-emerald-600 dark:text-emerald-400">
+              <ShieldCheck className="h-4 w-4" />
             </div>
           ) : (
-            <div className="rounded-lg bg-amber-50 p-2.5 text-amber-700">
-              {loading ? <Activity className="h-5 w-5" /> : <WifiOff className="h-5 w-5" />}
+            <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-2 text-rose-600 dark:text-rose-400">
+              {loading ? <Activity className="h-4 w-4" /> : <WifiOff className="h-4 w-4" />}
             </div>
           )}
           <div>
-            <h2 className="text-base font-semibold text-slate-900">
-              Backend API &amp; Database Status
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+              Runtime &amp; Database Health
             </h2>
-            <p className="text-sm text-slate-500">
-              Queried through explicit server-side handler{" "}
-              <code className="rounded bg-slate-100 px-1.5 py-0.5 text-xs">/api/health</code>
+            <p className="text-xs text-[var(--text-muted)]">
+              Live status via{" "}
+              <code className="surface-elevated px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
+                /api/health
+              </code>
             </p>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void loadHealth()}
-          disabled={loading}
-          className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-        >
-          <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-          Refresh
-        </button>
+        <Button size="sm" variant="secondary" loading={loading} onClick={() => void loadHealth()}>
+          <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+          Check Health
+        </Button>
       </div>
 
       {loading ? (
-        <p className="mt-4 text-sm text-slate-500">Checking backend connectivity...</p>
-      ) : isHealthy && health ? (
-        <dl className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
-          <div className="rounded-lg bg-slate-50 p-3">
-            <dt className="text-xs font-medium text-slate-500">API Status</dt>
-            <dd className="mt-1 text-sm font-semibold text-emerald-700">{health.status}</dd>
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          {Array.from({ length: 6 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="h-14 animate-pulse rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)]"
+            />
+          ))}
+        </div>
+      ) : isReachable && health ? (
+        <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          <div className="surface-elevated p-3">
+            <dt className="text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
+              Backend API
+            </dt>
+            <dd
+              className={`mt-1 font-mono text-sm font-semibold ${
+                isHealthy
+                  ? "text-emerald-600 dark:text-emerald-400"
+                  : "text-amber-600 dark:text-amber-300"
+              }`}
+            >
+              {health.status}
+            </dd>
           </div>
-          <div className="rounded-lg bg-slate-50 p-3">
-            <dt className="text-xs font-medium text-slate-500">Database</dt>
-            <dd className="mt-1 text-sm font-semibold text-slate-900">
+          <div className="surface-elevated p-3">
+            <dt className="text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
+              Database
+            </dt>
+            <dd className="mt-1 font-mono text-sm font-semibold text-[var(--text-primary)]">
               {health.database_status}
             </dd>
           </div>
-          <div className="rounded-lg bg-slate-50 p-3">
-            <dt className="text-xs font-medium text-slate-500">Environment</dt>
-            <dd className="mt-1 text-sm font-semibold text-slate-900">{health.environment}</dd>
+          <div className="surface-elevated p-3">
+            <dt className="text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
+              LLM Provider
+            </dt>
+            <dd className="mt-1 font-mono text-sm font-semibold text-[var(--text-primary)]">
+              {health.llm_provider}
+            </dd>
           </div>
-          <div className="rounded-lg bg-slate-50 p-3">
-            <dt className="text-xs font-medium text-slate-500">LLM Provider</dt>
-            <dd className="mt-1 text-sm font-semibold text-slate-900">{health.llm_provider}</dd>
+          <div className="surface-elevated p-3">
+            <dt className="text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
+              Delivery Mode
+            </dt>
+            <dd className="mt-1 font-mono text-sm font-semibold text-[var(--text-primary)]">
+              {health.followup_mode}
+            </dd>
           </div>
-          <div className="rounded-lg bg-slate-50 p-3">
-            <dt className="text-xs font-medium text-slate-500">Follow-up Mode</dt>
-            <dd className="mt-1 text-sm font-semibold text-slate-900">{health.followup_mode}</dd>
+          <div className="surface-elevated p-3">
+            <dt className="text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
+              Rubric Version
+            </dt>
+            <dd className="mt-1 font-mono text-sm font-semibold text-[var(--text-primary)]">
+              {health.rubric_version}
+            </dd>
           </div>
-          <div className="rounded-lg bg-slate-50 p-3">
-            <dt className="text-xs font-medium text-slate-500">Rubric Version</dt>
-            <dd className="mt-1 text-sm font-semibold text-slate-900">{health.rubric_version}</dd>
+          <div className="surface-elevated p-3">
+            <dt className="text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
+              Environment
+            </dt>
+            <dd className="mt-1 font-mono text-sm font-semibold text-[var(--text-primary)]">
+              {health.environment}
+            </dd>
           </div>
         </dl>
       ) : (
-        <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-          {health?.message ?? "Backend offline. Start FastAPI on port 8000 to verify live health."}
+        <div
+          role="alert"
+          className="mt-4 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-800 dark:text-rose-200"
+        >
+          {health?.message ??
+            "Backend API is unreachable. Ensure FastAPI is running on port 8000 and /api/v1/health responds."}
         </div>
       )}
     </section>

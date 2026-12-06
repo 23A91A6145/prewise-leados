@@ -1,6 +1,107 @@
 @import "tailwindcss";
 
-body {
-  background-color: #f8fafc;
-  color: #0f172a;
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    color-scheme: light;
+    --bg-canvas: #f6f7f9;
+    --bg-surface: #ffffff;
+    --bg-elevated: #f0f2f6;
+    --bg-subtle: #e9ecf2;
+    --border-subtle: #e2e6ee;
+    --border-strong: #cbd3e0;
+    --text-primary: #0f141f;
+    --text-secondary: #3b4456;
+    --text-muted: #647084;
+    --accent-primary: #4f46e5;
+    --accent-hover: #4338ca;
+    --accent-soft: rgba(79, 70, 229, 0.1);
+    --status-success: #0d9488;
+    --status-warning: #d97706;
+    --status-danger: #dc2626;
+    --status-neutral: #64748b;
+    --chart-grid: rgba(15, 20, 31, 0.08);
+    --chart-axis: #647084;
+    --chart-hot: #10b981;
+    --chart-warm: #f59e0b;
+    --chart-cold: #ef4444;
+    --chart-other: #64748b;
+    --chart-line: #6366f1;
+    --shadow-card: 0 1px 2px rgba(15, 20, 31, 0.04);
+    --shadow-panel: 0 4px 16px rgba(15, 20, 31, 0.06);
+    --radius-panel: 10px;
+    --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  }
+
+  .dark {
+    color-scheme: dark;
+    --bg-canvas: #090b10;
+    --bg-surface: #10131c;
+    --bg-elevated: #161b28;
+    --bg-subtle: #1d2333;
+    --border-subtle: rgba(148, 163, 184, 0.14);
+    --border-strong: rgba(148, 163, 184, 0.25);
+    --text-primary: #edf1f7;
+    --text-secondary: #b6c0d0;
+    --text-muted: #7f8ca3;
+    --accent-primary: #6366f1;
+    --accent-hover: #818cf8;
+    --accent-soft: rgba(99, 102, 241, 0.14);
+    --status-success: #10b981;
+    --status-warning: #f59e0b;
+    --status-danger: #ef4444;
+    --status-neutral: #94a3b8;
+    --chart-grid: rgba(148, 163, 184, 0.11);
+    --chart-axis: #7f8ca3;
+    --chart-hot: #10b981;
+    --chart-warm: #f59e0b;
+    --chart-cold: #f43f5e;
+    --chart-other: #64748b;
+    --chart-line: #818cf8;
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --shadow-panel: 0 10px 28px rgba(0, 0, 0, 0.45);
+  }
+
+  html {
+    font-family: var(--font-sans);
+  }
+
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    overflow-x: hidden;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: var(--font-mono);
+  }
+}
+
+.surface-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-card);
+}
+
+.surface-elevated {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

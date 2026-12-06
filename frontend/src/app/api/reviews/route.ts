@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { proxyAllowlistedJson } from "@/lib/backend";
 
-const ALLOWED_PARAMS = new Set(["status", "include_all", "limit", "offset"]);
+const ALLOWED_PARAMS = new Set(["status", "include_all", "q", "limit", "offset"]);
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const qs = new URLSearchParams();

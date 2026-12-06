@@ -1,7 +1,22 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { AlertCircle, Play } from "lucide-react";
+import { Play, RefreshCw, RotateCw } from "lucide-react";
+
+import { StatusBadge } from "@/components/Badges";
+import {
+  AlertBanner,
+  Button,
+  ConfirmDialog,
+  EmptyState,
+  PageHeader,
+  Pagination,
+  Panel,
+  SearchBar,
+  Select,
+  SkeletonRows,
+} from "@/components/ui";
 
 interface OutboxItem {
   id: string;
@@ -17,22 +32,37 @@ interface OutboxItem {
   last_error: string | null;
 }
 
+const PAGE_LIMIT = 20;
+
 export default function OutboxPage() {
   const [items, setItems] = useState<OutboxItem[]>([]);
   const [total, setTotal] = useState(0);
+  const [offset, setOffset] = useState(0);
   const [statusFilter, setStatusFilter] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+  const [activeQuery, setActiveQuery] = useState("");
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [runResult, setRunResult] = useState<string | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [runResult, setRunResult] = useState<{ ok: boolean; text: string } | null>(null);
 
   const loadOutbox = useCallback(async () => {
     setLoading(true);
     setError(null);
-    const qs = new URLSearchParams({ limit: "50" });
+    const qs = new URLSearchParams({
+      limit: String(PAGE_LIMIT),
+      offset: String(offset),
+    });
     if (statusFilter) qs.set("status", statusFilter);
+    if (activeQuery) qs.set("q", activeQuery);
+
     try {
       const res = await fetch(`/api/outbox?${qs.toString()}`, { cache: "no-store" });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({
+        detail: `Backend returned non-JSON response (${res.status}).`,
+      }));
       if (!res.ok) throw new Error(json.detail || `Error ${res.status}`);
       setItems(json.items || []);
       setTotal(json.total ?? 0);
@@ -41,42 +71,117 @@ export default function OutboxPage() {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter]);
+  }, [statusFilter, activeQuery, offset]);
 
   useEffect(() => {
     void loadOutbox();
   }, [loadOutbox]);
 
   async function processOutbox() {
+    if (running) return;
+    setRunning(true);
     setRunResult(null);
-    const res = await fetch("/api/outbox/process", { method: "POST" });
-    const json = await res.json();
-    if (!res.ok) {
-      setRunResult(`Worker error (${res.status}): ${json.detail || "Failed"}`);
-      return;
+    try {
+      const res = await fetch("/api/outbox/process", { method: "POST" });
+      const json = await res.json().catch(() => ({
+        detail: `Backend returned non-JSON response (${res.status}).`,
+      }));
+      setConfirmOpen(false);
+      if (!res.ok) {
+        setRunResult({
+          ok: false,
+          text: `Worker error (${res.status}): ${json.detail || "Failed"}`,
+        });
+        return;
+      }
+      setRunResult({
+        ok: true,
+        text: `Simulated worker completed — processed: ${json.processed}, sent_simulated: ${json.sent_simulated}, retried: ${json.retried}, dead_lettered: ${json.dead_lettered}, cancelled: ${json.cancelled}.`,
+      });
+      await loadOutbox();
+    } catch (err) {
+      setConfirmOpen(false);
+      setRunResult({
+        ok: false,
+        text: err instanceof Error ? err.message : "Failed to trigger outbox worker.",
+      });
+    } finally {
+      setRunning(false);
     }
-    setRunResult(
-      `Simulated pass finished — processed: ${json.processed}, sent (simulated): ${json.sent_simulated}, retried: ${json.retried}, dead-letter: ${json.dead_lettered}, cancelled: ${json.cancelled}.`,
-    );
-    await loadOutbox();
   }
+
+  const hasRetryableOrPending = items.some(
+    (item) => item.status === "PENDING" || item.status === "FAILED_RETRYABLE",
+  );
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Follow-up Outbox ({total})</h1>
-          <p className="text-sm text-slate-600">
-            Simulated delivery only — no external emails, Instagram DMs, or calendar bookings are sent.
-          </p>
-        </div>
+      <PageHeader
+        eyebrow="Delivery Monitoring"
+        title={`Follow-up Outbox (${total})`}
+        description="Template-locked follow-ups with database-enforced active uniqueness, bounded retries, and pre-send opt-out/safety-hold checks."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={loading || running}
+              loading={loading}
+              onClick={() => void loadOutbox()}
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+              Refresh
+            </Button>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <select
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={running}
+              loading={running}
+              onClick={() => setConfirmOpen(true)}
+            >
+              {hasRetryableOrPending ? (
+                <Play className="h-3.5 w-3.5" />
+              ) : (
+                <RotateCw className="h-3.5 w-3.5" />
+              )}
+              {running ? "Processing..." : "Process Simulated Outbox"}
+            </Button>
+          </div>
+        }
+      />
+
+      <AlertBanner
+        variant="warning"
+        title="SIMULATED DELIVERY ONLY — NO EXTERNAL MESSAGES SENT"
+        message="This worker logs SENT_SIMULATED locally in SQLite after re-checking opt-out status, safety_hold, approved templates, and max_automated_messages. No emails, Instagram DMs, WhatsApp messages, or Teams/Meet calendar bookings are sent externally."
+      />
+
+      <Panel>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <SearchBar
+            value={searchInput}
+            onChange={setSearchInput}
+            onSubmit={() => {
+              setOffset(0);
+              setActiveQuery(searchInput.trim());
+            }}
+            onClear={() => {
+              setSearchInput("");
+              setActiveQuery("");
+              setOffset(0);
+            }}
+            placeholder="Search action type, channel, lead ID, or outbox ID..."
+            ariaLabel="Search outbox records"
+            loading={loading}
+          />
+          <Select
             aria-label="Filter outbox by status"
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+            onChange={(e) => {
+              setOffset(0);
+              setStatusFilter(e.target.value);
+            }}
           >
             <option value="">All Statuses</option>
             <option value="PENDING">PENDING</option>
@@ -84,70 +189,107 @@ export default function OutboxPage() {
             <option value="FAILED_RETRYABLE">FAILED_RETRYABLE</option>
             <option value="DEAD_LETTER">DEAD_LETTER</option>
             <option value="CANCELLED">CANCELLED</option>
-          </select>
-
-          <button
-            type="button"
-            onClick={() => void processOutbox()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-1.5 text-sm font-medium text-white hover:bg-slate-800"
-          >
-            <Play className="h-4 w-4" /> Run Simulated Delivery
-          </button>
+          </Select>
         </div>
-      </div>
+      </Panel>
 
       {runResult && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
-          {runResult}
-        </div>
+        <AlertBanner variant={runResult.ok ? "success" : "error"} message={runResult.text} />
       )}
 
       {error && (
-        <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>{error}</span>
-        </div>
+        <AlertBanner
+          variant="error"
+          title="Failed to load outbox"
+          message={error}
+          action={
+            <Button size="sm" variant="secondary" onClick={() => void loadOutbox()}>
+              Retry
+            </Button>
+          }
+        />
       )}
 
       {loading ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-500">
-          Loading outbox...
-        </div>
+        <SkeletonRows count={3} heightClass="h-24" />
       ) : items.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-500">
-          No outbox entries found for this filter.
-        </div>
+        <EmptyState
+          title="No outbox items match this filter"
+          description="Approved HOT or WARM follow-ups appear here prior to simulated delivery."
+        />
       ) : (
         <div className="space-y-3">
           {items.map((item) => (
-            <div
-              key={item.id}
-              className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-800">
-                    {item.action_type}
-                  </span>
-                  <span className="rounded bg-slate-900 px-2 py-0.5 text-xs font-semibold text-white">
-                    {item.status}
-                  </span>
-                  <span className="text-xs capitalize text-slate-600">{item.channel}</span>
+            <Panel key={item.id}>
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="surface-elevated px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--text-primary)]">
+                      {item.action_type}
+                    </span>
+                    <StatusBadge status={item.status} />
+                    <span className="text-xs capitalize text-[var(--text-muted)]">
+                      {item.channel}
+                    </span>
+                    <Link
+                      href={`/leads?leadId=${item.lead_id}`}
+                      className="font-mono text-xs text-[var(--accent-primary)] hover:underline"
+                    >
+                      Lead {item.lead_id.slice(0, 8)}...
+                    </Link>
+                  </div>
+                  <div className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                    Attempts: {item.attempt_count} · Idempotency: {item.idempotency_fingerprint}
+                  </div>
                 </div>
-                <span className="font-mono text-xs text-slate-500">
-                  Attempts: {item.attempt_count} · KeyFP: {item.idempotency_fingerprint}
-                </span>
+
+                <p className="surface-elevated p-3 text-xs sm:text-sm leading-relaxed text-[var(--text-primary)]">
+                  {item.message}
+                </p>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[var(--text-muted)]">
+                  <span>
+                    Queued: {new Date(item.created_at).toLocaleString()}
+                    {item.sent_at
+                      ? ` · Simulated Sent: ${new Date(item.sent_at).toLocaleString()}`
+                      : ""}
+                  </span>
+                  {item.status === "FAILED_RETRYABLE" && (
+                    <span className="text-amber-600 dark:text-amber-300">
+                      Eligible for retry on next simulated worker run
+                    </span>
+                  )}
+                </div>
+
+                {item.last_error && (
+                  <p className="text-xs text-rose-600 dark:text-rose-400">
+                    Detail / Error: {item.last_error}
+                  </p>
+                )}
               </div>
-              <p className="mt-2 rounded bg-slate-50 p-2.5 text-sm text-slate-800">
-                {item.message}
-              </p>
-              {item.last_error && (
-                <p className="mt-2 text-xs text-rose-700">Note/Error: {item.last_error}</p>
-              )}
-            </div>
+            </Panel>
           ))}
+
+          <Pagination
+            total={total}
+            limit={PAGE_LIMIT}
+            offset={offset}
+            onPageChange={setOffset}
+            disabled={loading}
+          />
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirmOpen}
+        title="Run Simulated Outbox Worker?"
+        description="Processes all PENDING and FAILED_RETRYABLE outbox records locally in SQLite (max 50 per pass), re-checking opt-out, safety holds, and message caps. No real emails, DMs, or calendar bookings are sent."
+        confirmLabel="Confirm Simulated Run"
+        confirmVariant="primary"
+        loading={running}
+        onConfirm={() => void processOutbox()}
+        onCancel={() => setConfirmOpen(false)}
+      />
     </div>
   );
 }
