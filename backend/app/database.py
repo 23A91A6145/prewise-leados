@@ -13,24 +13,45 @@ class Base(DeclarativeBase):
     """Declarative base class for all ORM models."""
 
 
-def _enable_sqlite_foreign_keys(dbapi_connection: Any, _connection_record: Any) -> None:
-    """Ensure SQLite enforces foreign key constraints on every connection."""
+def _configure_sqlite_connection(dbapi_connection: Any, _connection_record: Any) -> None:
+    """Configure SQLite foreign keys, busy timeout, and explicit transaction control."""
+    dbapi_connection.isolation_level = None
     cursor = dbapi_connection.cursor()
     cursor.execute("PRAGMA foreign_keys=ON")
+    cursor.execute("PRAGMA busy_timeout=5000")
+    cursor.execute("PRAGMA journal_mode=WAL")
     cursor.close()
+
+
+def _begin_sqlite_transaction(conn: Any) -> None:
+    """Emit BEGIN (or BEGIN IMMEDIATE when explicitly requested for write transactions)."""
+    if conn.get_execution_options().get("sqlite_begin_immediate", False):
+        conn.exec_driver_sql("BEGIN IMMEDIATE")
+    else:
+        conn.exec_driver_sql("BEGIN")
+
+
+def begin_sqlite_write_tx(db: Session) -> None:
+    """Acquire SQLite write lock upfront for short write transactions without blocking readers."""
+    bind = db.get_bind()
+    if bind.dialect.name == "sqlite" and not db.in_transaction():
+        db.connection(execution_options={"sqlite_begin_immediate": True})
 
 
 def create_engine_from_url(database_url: str) -> Engine:
     """Create a SQLAlchemy engine with dialect-appropriate safety configuration."""
     is_sqlite = database_url.startswith("sqlite")
-    connect_args: dict[str, Any] = {"check_same_thread": False} if is_sqlite else {}
+    connect_args: dict[str, Any] = (
+        {"check_same_thread": False, "timeout": 15} if is_sqlite else {}
+    )
     db_engine = create_engine(
         database_url,
         connect_args=connect_args,
         pool_pre_ping=not is_sqlite,
     )
-    if is_sqlite:
-        event.listen(db_engine, "connect", _enable_sqlite_foreign_keys)
+    if db_engine.dialect.name == "sqlite":
+        event.listen(db_engine, "connect", _configure_sqlite_connection)
+        event.listen(db_engine, "begin", _begin_sqlite_transaction)
     return db_engine
 
 

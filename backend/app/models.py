@@ -10,10 +10,12 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -59,6 +61,14 @@ class Lead(Base):
     owner: Mapped[str | None] = mapped_column(String(128), nullable=True)
     consent_status: Mapped[str] = mapped_column(String(32), default="unknown")
     followup_count: Mapped[int] = mapped_column(Integer, default=0)
+
+    safety_hold: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="0", index=True
+    )
+    safety_hold_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    safety_hold_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
@@ -187,14 +197,30 @@ class QualificationRun(Base):
 
 
 class FollowupOutbox(Base):
-    """Transactional follow-up outbox with unique idempotency key."""
+    """Transactional follow-up outbox with unique idempotency and active-purpose keys."""
 
     __tablename__ = "followup_outbox"
+    __table_args__ = (
+        Index(
+            "uq_followup_outbox_active_lead_action",
+            "lead_id",
+            "action_type",
+            unique=True,
+            sqlite_where=text("status IN ('PENDING', 'FAILED_RETRYABLE')"),
+            postgresql_where=text("status IN ('PENDING', 'FAILED_RETRYABLE')"),
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_str)
     lead_id: Mapped[str] = mapped_column(
         String(36),
         ForeignKey("leads.id", ondelete="CASCADE"),
+        index=True,
+    )
+    action_type: Mapped[str] = mapped_column(
+        String(64),
+        default="GENERAL",
+        server_default="GENERAL",
         index=True,
     )
     channel: Mapped[str] = mapped_column(String(32))
@@ -224,6 +250,9 @@ class HumanReview(Base):
     priority: Mapped[str] = mapped_column(String(32), default="MEDIUM")
     status: Mapped[str] = mapped_column(String(32), default="PENDING", index=True)
     assigned_to: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    assigned_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     reviewer_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

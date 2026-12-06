@@ -1,5 +1,6 @@
 """Alembic environment configuration for SQLite and PostgreSQL."""
 
+import os
 from logging.config import fileConfig
 
 from sqlalchemy import pool
@@ -14,7 +15,12 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-config.set_main_option("sqlalchemy.url", settings.database_url)
+configured_url = config.get_main_option("sqlalchemy.url")
+if not configured_url or configured_url == "sqlite:///./prewise.db":
+    config.set_main_option(
+        "sqlalchemy.url",
+        os.environ.get("DATABASE_URL") or settings.database_url,
+    )
 target_metadata = Base.metadata
 
 

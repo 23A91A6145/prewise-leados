@@ -85,6 +85,45 @@ class HealthResponse(BaseModel):
     database_status: str
 
 
+class WebsiteWebhookPayload(BaseModel):
+    """Raw website enquiry form payload."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    external_event_id: str | None = None
+    name: str | None = None
+    email: str | None = None
+    phone: str | None = None
+    company: str | None = None
+    location: str | None = None
+    service: str | None = None
+    budget: str | None = None
+    timeline: str | None = None
+    message: str = Field(min_length=1)
+    consent: str | bool | None = None
+    timestamp: str | datetime | None = None
+
+
+class InstagramWebhookPayload(BaseModel):
+    """Raw simulated Instagram DM/comment/lead-form webhook payload."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    external_event_id: str | None = None
+    sender_id: str | None = None
+    username: str | None = None
+    instagram_handle: str | None = None
+    name: str | None = None
+    email: str | None = None
+    phone: str | None = None
+    company: str | None = None
+    location: str | None = None
+    message_type: str | None = "dm"
+    message: str = Field(min_length=1)
+    consent: str | bool | None = None
+    timestamp: str | datetime | None = None
+
+
 class CanonicalLead(BaseModel):
     """Shared canonical lead schema across website and Instagram channels."""
 
@@ -105,6 +144,16 @@ class CanonicalLead(BaseModel):
     original_message: str = Field(min_length=1)
     consent_status: ConsentStatus = ConsentStatus.UNKNOWN
     event_timestamp: datetime | None = None
+
+
+class NormalizationResult(BaseModel):
+    """Normalized canonical lead paired with deterministic validation warnings."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    lead: CanonicalLead
+    warnings: list[str] = Field(default_factory=list)
+    identities: list[tuple[IdentityType, str]] = Field(default_factory=list)
 
 
 class ExtractedLeadFields(BaseModel):
