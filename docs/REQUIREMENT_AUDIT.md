@@ -2,7 +2,7 @@
 
 **Authoritative Source:** `AI_Engineer_Assignment_Lead_Automation_Candidate.pdf`  
 **Supporting Planning Inputs:** `Approaches.txt`, `Prewise_LeadOS_4.5_Hour_Guided_Prompt_Playbook.md`  
-**Phase Status:** Phase 2 Scaffold Complete & Verified (Workflow/Evaluation phases not started yet)
+**Phase Status:** Phase 4.3 Complete & Verified (Ready for Phase 5 Evaluation Harness; full Next.js dashboard pages and remaining submission docs pending Phase 5+)
 
 ---
 
@@ -24,33 +24,33 @@
 
 | ID | Requirement | Classification | Target Module(s) | Current Status | Verification Method | Evidence Required |
 |---|---|---|---|---|---|---|
-| F1 | Accept leads from at least two sources (Instagram-style + website-style) and normalise to one schema | Mandatory | `backend/app/api/`, `backend/app/normalizer.py`, `backend/app/schemas.py` | Not Implemented (Phase 3+) | `pytest` unit + FastAPI `TestClient` tests | Passing `test_intake.py` + sample webhook responses |
-| F2 | Extract structured fields using schema-validated LLM output with retry and repair on malformed output | Mandatory | `backend/app/llm/base.py`, `backend/app/llm/gemini.py`, `backend/app/llm/mock.py`, `backend/app/workflow.py` | Planned | `pytest` mocking malformed JSON & timeout + live Gemini check if key provided | Passing retry/fallback tests + `qualification_runs` records |
-| F3 | Store each lead with `id`, `source`, contact details, `extracted_fields`, `score`, `reason`, `confidence`, `status`, `owner`, timestamps, activity history | Mandatory | `backend/app/models.py`, `backend/app/database.py`, `backend/alembic/` | Schema & Migration Verified (`test_database.py`, `alembic upgrade head`); intake persistence pending Phase 3 | Alembic migration + ORM persistence tests | Migrated SQLite DB + `/api/v1/leads/{id}` JSON |
-| F4 | Defined lead status flow (`NEW`, `QUALIFYING`, `NEEDS_CLARIFICATION`, `SCORED`, `FOLLOWUP_PENDING`, `FOLLOWUP_SENT`, `HANDED_OVER`, `CLOSED`, `OPTED_OUT`) enforced in code | Mandatory | `backend/app/state_machine.py` | Planned | `pytest` valid & invalid transition tests | Passing `test_routing.py` asserting `ValueError`/rejection on illegal transitions |
-| F5 | Score every lead Hot, Warm, or Cold with deterministic rubric, reason, signals, and separate heuristic confidence | Mandatory | `backend/app/scoring.py`, `docs/SCORING_RUBRIC.md` | Planned | `pytest` deterministic scoring + borderline Hot (`60-69` clear need -> `HUMAN_REVIEW`) tests | Passing `test_scoring.py` + rubric doc |
-| F6 | Route by score/policy: Hot -> consultation booking proposal; Warm -> personalised follow-up; Cold -> nurture/park; low confidence / injection / sensitive -> human review | Mandatory | `backend/app/workflow.py`, `backend/app/followups.py` | Planned | `pytest` routing precedence tests | Passing `test_routing.py` + outbox/review DB rows |
-| F7 | Handle missing info: ask 1–2 concise clarifying questions when critical facts missing, score conservatively if unanswered | Mandatory | `backend/app/workflow.py`, `backend/app/followups.py` | Planned | `pytest` incomplete-lead test | `NEEDS_CLARIFICATION` state + bounded clarification outbox |
+| F1 | Accept leads from at least two sources (Instagram-style + website-style) and normalise to one schema | Mandatory | `backend/app/api/webhooks.py`, `backend/app/normalizer.py`, `backend/app/schemas.py` | Implemented & Verified (`test_normalization.py`, `test_api_and_outbox.py`) | `pytest` unit + FastAPI `TestClient` tests | Passing intake + normalization tests |
+| F2 | Extract structured fields using schema-validated LLM output with retry and repair on malformed output | Mandatory | `backend/app/llm/base.py`, `backend/app/llm/gemini.py`, `backend/app/llm/mock.py`, `backend/app/workflow.py` | Implemented (Mock verified; live Gemini unconfigured) | `pytest` mocking malformed JSON & timeout (`test_extraction.py`, `test_dedup_and_workflow.py`) | Passing retry/fallback tests + `qualification_runs` records |
+| F3 | Store each lead with `id`, `source`, contact details, `extracted_fields`, `score`, `reason`, `confidence`, `status`, `owner`, timestamps, activity history | Mandatory | `backend/app/models.py`, `backend/app/database.py`, `backend/alembic/` | Implemented & Verified (`test_database.py`, `test_remediation_p1_p2.py`) | Alembic migrations + ORM persistence tests | Migrated SQLite DB + `/api/v1/leads/{id}` JSON |
+| F4 | Defined lead status flow (`NEW`, `QUALIFYING`, `NEEDS_CLARIFICATION`, `SCORED`, `FOLLOWUP_PENDING`, `FOLLOWUP_SENT`, `HANDED_OVER`, `CLOSED`, `OPTED_OUT`) enforced in code | Mandatory | `backend/app/state_machine.py` | Implemented & Verified (`test_state_machine.py`) | `pytest` valid & invalid transition tests | Passing `test_state_machine.py` |
+| F5 | Score every lead Hot, Warm, or Cold with deterministic rubric, reason, signals, and separate heuristic confidence | Mandatory | `backend/app/scoring.py` | Implemented & Verified (`test_scoring.py`; `SCORING_RUBRIC.md` pending Phase 6) | `pytest` deterministic scoring + `HOT_BORDERLINE` tests | Passing `test_scoring.py` |
+| F6 | Route by score/policy: Hot -> consultation booking proposal; Warm -> personalised follow-up; Cold -> nurture/park; low confidence / injection / sensitive -> human review | Mandatory | `backend/app/workflow.py`, `backend/app/followups.py` | Implemented & Verified (`test_dedup_and_workflow.py`, `test_remediation_p1_p2.py`) | `pytest` routing + persistent `safety_hold` tests | Passing routing + hold assertions |
+| F7 | Handle missing info: ask 1–2 concise clarifying questions when critical facts missing, score conservatively if unanswered | Mandatory | `backend/app/workflow.py`, `backend/app/followups.py` | Implemented & Verified (`test_api_and_outbox.py`) | `pytest` incomplete-lead clarification test | `NEEDS_CLARIFICATION` state + clarification outbox |
 
 ### 2.2 Reliability & Data Quality (PDF Section 4.2)
 
 | ID | Requirement | Classification | Target Module(s) | Current Status | Verification Method | Evidence Required |
 |---|---|---|---|---|---|---|
-| R1 | Cross-channel deduplication (same person via Instagram + website -> 1 lead; same name + different email -> 2 leads; race-safe) | Mandatory | `backend/app/models.py` (`lead_identities`), `backend/app/dedup.py` | Planned (Phase 1 contract defined) | `pytest` sequential + concurrent `IntegrityError` recovery tests | Passing `test_dedup.py` |
-| R2 | Webhook idempotency (repeated event returns original result without duplicate lead or duplicate follow-up) | Mandatory | `backend/app/models.py` (`webhook_events`), `backend/app/dedup.py`, `backend/app/followups.py` | Planned (Phase 1 contract defined) | `pytest` duplicate replay + outbox unique `idempotency_key` tests | Passing `test_intake.py` & `test_outbox.py` |
-| R3 | Failure handling: bounded retries, fallbacks, and error queue (`processing_errors`) for LLM/CRM/delivery failures | Mandatory | `backend/app/workflow.py`, `backend/app/models.py` (`ProcessingError`) | Planned | `pytest` simulated transient + permanent failure tests | `processing_errors` entries + recoverable review status |
-| R4 | Rate limits & follow-up caps (`MAX_AUTOMATED_MESSAGES`) and zero messages after opt-out | Mandatory | `backend/app/followups.py`, `backend/app/guardrails.py` | Planned | `pytest` cap enforcement + post-opt-out cancellation tests | Passing `test_outbox.py` & `test_guardrails.py` |
-| R5 | Audit log (`input`, masked data, model, `prompt_version`, `schema_version`, `rubric_version`, decision, action taken) | Mandatory | `backend/app/audit.py`, `backend/app/models.py` (`AuditLog`, `QualificationRun`) | Planned (Phase 1 contract defined) | `pytest` inspecting persisted `audit_logs` and `qualification_runs` | Passing audit assertions |
+| R1 | Cross-channel deduplication (same person via Instagram + website -> 1 lead; same name + different email -> 2 leads; race-safe) | Mandatory | `backend/app/models.py` (`lead_identities`), `backend/app/dedup.py` | Implemented & Verified (`test_dedup_and_workflow.py`) | `pytest` sequential + `ThreadPoolExecutor` concurrency tests | Passing dedup + concurrency tests |
+| R2 | Webhook idempotency (repeated event returns original result without duplicate lead or duplicate follow-up) | Mandatory | `backend/app/models.py` (`webhook_events`, `followup_outbox`), `backend/app/dedup.py`, `backend/app/followups.py` | Implemented & Verified (`test_api_and_outbox.py`, `test_audit_p1_fixes.py`, `test_remediation_p1_p2.py`) | `pytest` replay, conflict, and concurrent outbox tests | Passing idempotency & partial unique index tests |
+| R3 | Failure handling: bounded retries, fallbacks, and error queue (`processing_errors`) for LLM/CRM/delivery failures | Mandatory | `backend/app/workflow.py`, `backend/app/followups.py`, `backend/app/models.py` (`ProcessingError`) | Implemented & Verified (`test_dedup_and_workflow.py`, `test_api_and_outbox.py`) | `pytest` simulated transient + permanent failure tests | `processing_errors` + `DEAD_LETTER` assertions |
+| R4 | Rate limits & follow-up caps (`MAX_AUTOMATED_MESSAGES`) and zero messages after opt-out | Mandatory | `backend/app/followups.py`, `backend/app/guardrails.py` | Implemented & Verified (`test_guardrails.py`, `test_api_and_outbox.py`) | `pytest` cap enforcement + post-opt-out cancellation tests | Passing cap + opt-out tests |
+| R5 | Audit log (`input`, masked data, model, `prompt_version`, `schema_version`, `rubric_version`, decision, action taken) | Mandatory | `backend/app/workflow.py`, `backend/app/models.py` (`AuditLog`, `QualificationRun`) | Implemented & Verified (`test_dedup_and_workflow.py`, `test_api_and_outbox.py`) | `pytest` inspecting `audit_logs` and `qualification_runs` | Passing audit assertions |
 
 ### 2.3 Guardrails & Security (PDF Section 4.3 + Phase 1 Mandatory Corrections)
 
 | ID | Requirement | Classification | Target Module(s) | Current Status | Verification Method | Evidence Required |
 |---|---|---|---|---|---|---|
-| G1 | Prompt-injection resistance: route detected injection to `HUMAN_REVIEW` before qualification or any outbound action | Mandatory | `backend/app/guardrails.py`, `backend/app/workflow.py` | Planned (Phase 1 contract defined) | `pytest` injection test suite | Passing `test_guardrails.py` |
-| G2 | No fabricated facts, prices, commitments, or confirmed meetings; approved templates only | Mandatory | `backend/app/followups.py`, `prompts/followup_template.md` | Planned | `pytest` template rendering + evidence quote validation | Passing template/evidence tests |
-| G3 | Personal data hygiene: synthetic data only, mask PII in logs, support opt-out | Mandatory | `backend/app/audit.py`, `backend/app/guardrails.py` | Planned | Log masking unit test + grep dataset for non-synthetic domains | Clean synthetic dataset (`@example.test`) + masked logs |
-| G4 | Sensitive cases (complaints, legal threats, abuse, explicit human request) go to human immediately | Mandatory | `backend/app/guardrails.py`, `backend/app/workflow.py` | Planned | `pytest` sensitive-message handover tests | Immediate `HANDED_OVER` + `HumanReview` record |
-| G5 | No secrets in code/client bundle; webhook secret (`X-Webhook-Secret` constant-time) + explicit allowlisted Next.js Route Handlers | Mandatory | `.gitignore`, `backend/app/api/deps.py`, `frontend/src/app/api/health/route.ts` | Scaffold Verified (`test_health.py`, bundle secret scan); webhook routes pending Phase 3 | `git ls-files` secret check, `pytest` auth 401/200 tests, bundle grep for `BACKEND_API_KEY` | Clean build & auth test output |
+| G1 | Prompt-injection resistance: route detected injection to `HUMAN_REVIEW` before qualification or any outbound action | Mandatory | `backend/app/guardrails.py`, `backend/app/workflow.py` | Implemented & Verified (`test_guardrails.py`, `test_remediation_p1_p2.py`) | `pytest` injection + persistent `safety_hold` tests | Passing injection quarantine tests |
+| G2 | No fabricated facts, prices, commitments, or confirmed meetings; approved templates only | Mandatory | `backend/app/followups.py`, `prompts/followup_template.md` | Implemented & Verified (`test_remediation_p1_p2.py`) | `pytest` single-source template loading + rendering tests | Passing template tests |
+| G3 | Personal data hygiene: synthetic data only, mask PII in logs/APIs, support opt-out | Mandatory | `backend/app/guardrails.py`, `backend/app/api/` | Implemented & Verified (`test_audit_p1_fixes.py`, `test_remediation_p1_p2.py`) | `pytest` API response & UUID/budget masking tests | Clean synthetic records + masked responses |
+| G4 | Sensitive cases (complaints, legal threats, abuse, explicit human request) go to human immediately | Mandatory | `backend/app/guardrails.py`, `backend/app/workflow.py`, `backend/app/api/reviews.py` | Implemented & Verified (`test_remediation_p1_p2.py`) | `pytest` sensitive handover + persistent `safety_hold` tests | Immediate `HANDED_OVER` + `HumanReview` |
+| G5 | No secrets in code/client bundle; webhook secret (`X-Webhook-Secret` constant-time) + explicit allowlisted Next.js Route Handlers | Mandatory | `.gitignore`, `backend/app/api/deps.py`, `frontend/src/app/api/health/route.ts` | Implemented & Verified (`test_health.py`, `test_api_and_outbox.py`, bundle scan) | `git ls-files` secret check, `pytest` auth 401/200 tests, bundle grep | Clean build & auth test output |
 
 ### 2.4 Evaluation Harness (PDF Section 5)
 
@@ -65,9 +65,9 @@
 
 | Deliverable | Target Path | Current Status |
 |---|---|---|
-| 1. Public GitHub repo & README | `README.md` | Planned |
-| 2. Workflow diagram | `docs/WORKFLOW.md` | Planned |
-| 3. Versioned prompt pack & schemas | `prompts/extraction_v1.md`, `prompts/extraction_v2.md`, `prompts/followup_template.md`, `prompts/PROMPT_CHANGELOG.md` | Planned |
+| 1. Public GitHub repo & README | `README.md` | Updated (Phase 4.2) |
+| 2. Workflow diagram | `docs/WORKFLOW.md` | Planned (Phase 6) |
+| 3. Versioned prompt pack & schemas | `prompts/extraction_v1.md`, `prompts/extraction_v2.md`, `prompts/followup_template.md`, `prompts/PROMPT_CHANGELOG.md` | Implemented |
 | 4. One-page scoring rubric | `docs/SCORING_RUBRIC.md` | Planned |
 | 5. Evaluation report | `docs/EVALUATION_REPORT.md` | Planned |
 | 6. Mini PRD (1–2 pages) | `docs/MINI_PRD.md` | Planned |

@@ -2,7 +2,7 @@
 
 **Project:** Prewise LeadOS  
 **Time Budget:** 270 minutes (4.5 hours)  
-**Current Checkpoint:** Phase 2 Scaffold Complete & Verified (Ready for review before Phase 3 workflow)
+**Current Checkpoint:** All Phases Complete (Part 3 Final Remediation, Phase 5 Evaluation Harness, Phase 6 Operations Dashboard, Phase 7 Mandatory Documentation & Demo Script)
 
 ---
 
@@ -63,28 +63,43 @@ All 8 corrections below are mandatory architectural constraints for Phases 2–6
   - [x] Frontend Next.js App Router + TypeScript + Tailwind CSS + Zod + Lucide (`Recharts` deferred to dashboard phase if time permits).
   - [x] `.env.example` files for backend and frontend (no real secrets).
   - [x] Database engine (SQLite `PRAGMA foreign_keys=ON`), ORM models (`lead_identities` + `rubric_version` + explicit `human_reviews.id`), initial Alembic migration (`14b50ed1573a`), `GET /api/v1/health`, explicit server-side `GET /api/health` handler, and root `README.md`.
-- [ ] **Phase 3 (Intake, Guardrails, LLM, Scoring, Routing):**
-  - [ ] `POST /api/v1/webhooks/website` & `POST /api/v1/webhooks/instagram` with `X-Webhook-Secret` verification.
-  - [ ] Normalizer -> `CanonicalLead` Pydantic v2 schema (no invented fields).
-  - [ ] Guardrails: opt-out, sensitive/human-request immediate handover, prompt-injection pre-check -> `HUMAN_REVIEW` before qualification/outbound action.
-  - [ ] `LLMProvider` + `MockLLMProvider` (deterministic, explicitly labelled `mock`) + `GeminiLLMProvider` (used only when `GEMINI_API_KEY` & model verified) with Pydantic validation, quote-in-source check, bounded retry, and `processing_errors` fallback.
-  - [ ] Deterministic scoring rubric (Need 25, Budget 20, Timeline 20, Authority 15, Fit 10, Contactability 10), `HOT_BORDERLINE` (`60-69` clear need -> `HUMAN_REVIEW`), separate heuristic confidence, state machine enforcement.
-- [ ] **Phase 4 (Dedup, Idempotency, Outbox, Human Review, Audit):**
-  - [ ] Race-safe `webhook_events` + `lead_identities` with `IntegrityError` recovery.
-  - [ ] `followup_outbox` with unique `idempotency_key`, `MAX_AUTOMATED_MESSAGES` cap, opt-out cancellation, and simulated delivery.
-  - [ ] Human review queue & `review_id`-keyed `approve`/`reject`/`assign` actions with full `audit_logs` & `lead_activities`.
-  - [ ] Pytest suite covering intake, scoring, routing, dedup, `IntegrityError` concurrency, guardrails, outbox, and review actions.
-- [ ] **Phase 5 (Evaluation Harness & Prompt Comparison):**
-  - [ ] `evaluation/dataset.json` (>= 30 synthetic `@example.test` cases meeting all 7 category minimums).
-  - [ ] `prompts/extraction_v1.md`, `prompts/extraction_v2.md`, `prompts/followup_template.md`, `prompts/PROMPT_CHANGELOG.md`.
-  - [ ] `evaluation/metrics.py` & `evaluation/run_evaluation.py` outputting `evaluation/results/results.json` and `docs/EVALUATION_REPORT.md` (explicit label order confusion matrix, per-class P/R/F1, Hot recall, field extraction, routing, dedup, repeatability check, and honest mock vs. live labelling).
+- [x] **Phase 3 (Core Qualification Domain Engine — Verified):**
+  - [x] Normalizer (`app/normalizer.py`) -> `CanonicalLead` Pydantic v2 schema (website + Instagram, no invented fields, never merges on name alone).
+  - [x] Guardrails (`app/guardrails.py`): opt-out, sensitive/human-request handover, prompt-injection pre-check -> `HUMAN_REVIEW` before qualification/outbound action, PII masking.
+  - [x] `LLMProvider` (`app/llm/`) + `MockLLMProvider` (deterministic, explicitly labelled `mock`) + `GeminiLLMProvider` (fail-closed unless `GEMINI_API_KEY` & verified `GEMINI_MODEL` configured) + versioned Prompt A (`prompts/extraction_v1.md`) & Prompt B (`prompts/extraction_v2.md`) + evidence quote verification + bounded retry/error queue.
+  - [x] Deterministic scoring rubric (`app/scoring.py`: Need 25, Budget 20, Timeline 20, Authority 15, Fit 10, Contactability 10), `HOT_BORDERLINE` (`60-69` clear need -> `HUMAN_REVIEW`), disqualifier caps, separate heuristic confidence, code-enforced state machine (`app/state_machine.py`).
+  - [x] Race-safe dedup & idempotency (`app/dedup.py`: `webhook_events` payload hash conflict detection + `lead_identities` `IntegrityError` recovery) and domain orchestration (`app/workflow.py`).
+- [x] **Phase 4 (HTTP Endpoints, Outbox Delivery & Human Review APIs — Verified + Phase 4.2 Remediation):**
+  - [x] `POST /api/v1/webhooks/website` & `POST /api/v1/webhooks/instagram` with constant-time `X-Webhook-Secret`, staged non-blocking WAL transactions (LLM outside DB tx), `EventInProgressError` (`409`), and `EventPayloadConflictError` (`409`).
+  - [x] `GET /api/v1/leads`, `GET /api/v1/leads/{lead_id}`, & `POST /api/v1/leads/{lead_id}/resolve-hold` with `X-API-Key`, pagination, filters, comprehensive PII/handle/owner masking (preserving UUIDs/budgets & DB canonical data), and persistent `safety_hold` enforcement.
+  - [x] `GET /api/v1/reviews`, `GET /api/v1/reviews/{review_id}`, `POST /api/v1/reviews/{review_id}/assign`, & `POST /api/v1/reviews/{review_id}/decision` (`approve`/`reject`/`close`) preserving `safety_hold`, opt-out, and follow-up caps.
+  - [x] `followup_outbox` safe migration (`8be1b1216b9b` backfill/dedup + audit + `df32686a8f8e` safety_hold/assigned_at), single-source-of-truth template loader (`prompts/followup_template.md`), simulated delivery worker (`app/worker.py` + `POST /api/v1/outbox/process`), `idempotency_fingerprint`, bounded retry, dead-letter queue, and `MAX_AUTOMATED_MESSAGES` enforcement.
+- [x] **Phase 5 (Evaluation Harness & Prompt Comparison):**
+  - [x] `evaluation/dataset.json` (42 synthetic labelled cases covering all 7 required categories).
+  - [x] `prompts/extraction_v1.md`, `prompts/extraction_v2.md`, `prompts/followup_template.md`, `prompts/PROMPT_CHANGELOG.md`.
+  - [x] `evaluation/metrics.py`, `evaluation/runner.py`, & `evaluation/compare_prompts.py` outputting `evaluation/results/latest.json`, `evaluation/results/latest.md`, and `docs/EVALUATION_REPORT.md` (isolated temp SQLite execution, confusion matrix, per-class P/R/F1, Hot strict + safe capture recall, extraction, routing, dedup, safety/opt-out/cap compliance, latency, and honest `MOCK_DETERMINISTIC` vs `NOT MEASURED` live comparison labelling).
 
 ### P1 — Operations Dashboard & Complete Documentation
-- [ ] Explicit allowlisted Next.js Route Handlers (`/api/...`) + dashboard pages: Overview, Leads Inbox, Lead Detail, Human Review, Evaluation.
-- [ ] `README.md`, `docs/WORKFLOW.md` (Mermaid), `docs/SCORING_RUBRIC.md`, `docs/SECURITY.md`, `docs/MINI_PRD.md`, `docs/REFLECTION.md`, `docs/DEMO_SCRIPT.md`.
-- [ ] End-to-end smoke verification (`pytest`, `ruff check`, `npm run lint`, `npm run build`, evaluation x2, client bundle secret scan).
+- [x] Explicit allowlisted Next.js Route Handlers (`/api/health`, `/api/overview`, `/api/leads`, `/api/leads/[leadId]`, `/api/leads/[leadId]/resolve-hold`, `/api/reviews`, `/api/reviews/[reviewId]/assign`, `/api/reviews/[reviewId]/decision`, `/api/outbox`, `/api/outbox/process`, `/api/evaluation`) + 5 dashboard pages (`/`, `/leads`, `/reviews`, `/outbox`, `/evaluation`).
+- [x] `README.md`, `docs/ARCHITECTURE.md` (Mermaid + failure paths), `docs/RUBRIC.md`, `docs/PROMPTS.md`, `docs/EVALUATION_REPORT.md`, `docs/PRD.md`, `docs/REFLECTION.md`, `docs/AI_USAGE.md`.
+- [x] Reproducible CLI walkthrough (`scripts/demo.py`) + verification (`pytest`, `ruff check`, `alembic check`, `tsc --noEmit`, `npm run lint`, `npm run build`).
 
-### P2 — Defer Unless Ahead of Schedule
-- [ ] Recharts visualizations on Overview/Evaluation pages.
-- [ ] Live Gemini API prompt comparison (only if user provides a verified `GEMINI_API_KEY` with quota).
-- [ ] Cloud deployment (Vercel / Render / Supabase) — strictly deferred after local acceptance.
+### P2 — Deferred Future Enhancements
+- [ ] Recharts charts beyond clean Tailwind metric/confusion tables.
+- [ ] Live Gemini API prompt comparison (`GEMINI_API_KEY` + verified `GEMINI_MODEL` required).
+- [ ] Cloud deployment (Vercel / Render / PostgreSQL) — strictly deferred after local acceptance.
+
+---
+
+## 3. Reproducible 3–5 Minute Demo Video Checklist
+
+1. **Architecture & Safety Overview (30s):** Show [README.md](file:///home/cherry/leadPilot%20AI/README.md) & [docs/ARCHITECTURE.md](file:///home/cherry/leadPilot%20AI/docs/ARCHITECTURE.md) Mermaid flow.
+2. **CLI End-to-End Walkthrough (90s):** Run `uv run --project backend python scripts/demo.py` demonstrating:
+   - HOT website lead (extraction, evidence quotes, score 100/100, `PROPOSE_CONSULTATION` simulated proposal).
+   - WARM Instagram lead (`NEEDS_CLARIFICATION` with missing budget/timeline).
+   - COLD disqualified student project (score capped at `25/100`, `CLOSED`, zero outbox).
+   - Adversarial prompt injection (`HUMAN_REVIEW_INJECTION`) & opt-out (`OPTED_OUT_SUPPRESSED`) with assertion proof that 0 unsafe messages are queued/sent.
+   - Duplicate webhook replay (`is_idempotent_replay=True`, single outbox row preserved).
+   - Honest regional-language mock limitation (`EVAL-NOISY-07` style Marathi-English hold).
+3. **Evaluation & Prompt Comparison Metrics (60s):** Run `uv run --project backend python -m evaluation.runner` and walk through `/evaluation` or `docs/EVALUATION_REPORT.md` (`90.3%` 3-class accuracy, `13/14` strict Hot recall, `14/14` safe Hot capture, `0` safety violations, explicit `MOCK` / `NOT MEASURED` live comparison caveat).
+4. **Live Next.js Operations Dashboard (60s):** Start FastAPI + Next.js (`http://127.0.0.1:3000`) and walk through Overview (`/`), Leads & Detail + Hold Resolution (`/leads`), Human Reviews (`/reviews`), Outbox (`/outbox`), and Evaluation (`/evaluation`).
