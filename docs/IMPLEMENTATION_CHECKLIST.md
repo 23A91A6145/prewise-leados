@@ -2,7 +2,7 @@
 
 **Project:** Prewise LeadOS  
 **Time Budget:** 270 minutes (4.5 hours)  
-**Current Checkpoint:** Phase 0 & Phase 1 Baseline (Phase 2 scaffold pending implementation & verification)
+**Current Checkpoint:** Phase 2 Scaffold Complete & Verified (Ready for review before Phase 3 workflow)
 
 ---
 
@@ -58,11 +58,11 @@ All 8 corrections below are mandatory architectural constraints for Phases 2–6
 ### P0 — Must Complete (Core Assignment & Security)
 - [x] **Phase 0:** Inspect reference PDF, `Approaches.txt`, and Playbook; verify toolchain (`Python 3.12.16`, `uv 0.11.33`, `Node v24.18.0`, `npm 11.16.0`); initialize Git repo + `.gitignore`; write `docs/REQUIREMENT_AUDIT.md` and `docs/IMPLEMENTATION_CHECKLIST.md`.
 - [x] **Phase 1:** Lock all 8 OpenCode security & reliability corrections above prior to scaffolding.
-- [ ] **Phase 2 (Scaffold):**
-  - [ ] Backend `uv` project (Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2, Alembic, SQLite, Pytest, HTTPX, Ruff).
-  - [ ] Frontend Next.js App Router + TypeScript + Tailwind CSS + Zod + Lucide (`Recharts` if time permits).
-  - [ ] `.env.example` files for backend and frontend (no real secrets).
-  - [ ] Database engine (SQLite FK PRAGMA), ORM models (including `lead_identities` + `rubric_version`), initial Alembic migration, and `GET /api/v1/health`.
+- [x] **Phase 2 (Scaffold):**
+  - [x] Backend `uv` project (Python 3.12.16, FastAPI, Pydantic v2, SQLAlchemy 2, Alembic, SQLite, Pytest, HTTPX, Ruff).
+  - [x] Frontend Next.js App Router + TypeScript + Tailwind CSS + Zod + Lucide (`Recharts` deferred to dashboard phase if time permits).
+  - [x] `.env.example` files for backend and frontend (no real secrets).
+  - [x] Database engine (SQLite `PRAGMA foreign_keys=ON`), ORM models (`lead_identities` + `rubric_version` + explicit `human_reviews.id`), initial Alembic migration (`14b50ed1573a`), `GET /api/v1/health`, explicit server-side `GET /api/health` handler, and root `README.md`.
 - [ ] **Phase 3 (Intake, Guardrails, LLM, Scoring, Routing):**
   - [ ] `POST /api/v1/webhooks/website` & `POST /api/v1/webhooks/instagram` with `X-Webhook-Secret` verification.
   - [ ] Normalizer -> `CanonicalLead` Pydantic v2 schema (no invented fields).

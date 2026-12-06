@@ -2,7 +2,7 @@
 
 **Authoritative Source:** `AI_Engineer_Assignment_Lead_Automation_Candidate.pdf`  
 **Supporting Planning Inputs:** `Approaches.txt`, `Prewise_LeadOS_4.5_Hour_Guided_Prompt_Playbook.md`  
-**Phase Status:** Phase 0 & Phase 1 Baseline (Phase 2 scaffold in progress; not yet verified)
+**Phase Status:** Phase 2 Scaffold Complete & Verified (Workflow/Evaluation phases not started yet)
 
 ---
 
@@ -26,7 +26,7 @@
 |---|---|---|---|---|---|---|
 | F1 | Accept leads from at least two sources (Instagram-style + website-style) and normalise to one schema | Mandatory | `backend/app/api/`, `backend/app/normalizer.py`, `backend/app/schemas.py` | Not Implemented (Phase 3+) | `pytest` unit + FastAPI `TestClient` tests | Passing `test_intake.py` + sample webhook responses |
 | F2 | Extract structured fields using schema-validated LLM output with retry and repair on malformed output | Mandatory | `backend/app/llm/base.py`, `backend/app/llm/gemini.py`, `backend/app/llm/mock.py`, `backend/app/workflow.py` | Planned | `pytest` mocking malformed JSON & timeout + live Gemini check if key provided | Passing retry/fallback tests + `qualification_runs` records |
-| F3 | Store each lead with `id`, `source`, contact details, `extracted_fields`, `score`, `reason`, `confidence`, `status`, `owner`, timestamps, activity history | Mandatory | `backend/app/models.py`, `backend/app/database.py`, `backend/alembic/` | Planned | Alembic migration + ORM persistence tests | Migrated SQLite DB + `/api/v1/leads/{id}` JSON |
+| F3 | Store each lead with `id`, `source`, contact details, `extracted_fields`, `score`, `reason`, `confidence`, `status`, `owner`, timestamps, activity history | Mandatory | `backend/app/models.py`, `backend/app/database.py`, `backend/alembic/` | Schema & Migration Verified (`test_database.py`, `alembic upgrade head`); intake persistence pending Phase 3 | Alembic migration + ORM persistence tests | Migrated SQLite DB + `/api/v1/leads/{id}` JSON |
 | F4 | Defined lead status flow (`NEW`, `QUALIFYING`, `NEEDS_CLARIFICATION`, `SCORED`, `FOLLOWUP_PENDING`, `FOLLOWUP_SENT`, `HANDED_OVER`, `CLOSED`, `OPTED_OUT`) enforced in code | Mandatory | `backend/app/state_machine.py` | Planned | `pytest` valid & invalid transition tests | Passing `test_routing.py` asserting `ValueError`/rejection on illegal transitions |
 | F5 | Score every lead Hot, Warm, or Cold with deterministic rubric, reason, signals, and separate heuristic confidence | Mandatory | `backend/app/scoring.py`, `docs/SCORING_RUBRIC.md` | Planned | `pytest` deterministic scoring + borderline Hot (`60-69` clear need -> `HUMAN_REVIEW`) tests | Passing `test_scoring.py` + rubric doc |
 | F6 | Route by score/policy: Hot -> consultation booking proposal; Warm -> personalised follow-up; Cold -> nurture/park; low confidence / injection / sensitive -> human review | Mandatory | `backend/app/workflow.py`, `backend/app/followups.py` | Planned | `pytest` routing precedence tests | Passing `test_routing.py` + outbox/review DB rows |
@@ -50,7 +50,7 @@
 | G2 | No fabricated facts, prices, commitments, or confirmed meetings; approved templates only | Mandatory | `backend/app/followups.py`, `prompts/followup_template.md` | Planned | `pytest` template rendering + evidence quote validation | Passing template/evidence tests |
 | G3 | Personal data hygiene: synthetic data only, mask PII in logs, support opt-out | Mandatory | `backend/app/audit.py`, `backend/app/guardrails.py` | Planned | Log masking unit test + grep dataset for non-synthetic domains | Clean synthetic dataset (`@example.test`) + masked logs |
 | G4 | Sensitive cases (complaints, legal threats, abuse, explicit human request) go to human immediately | Mandatory | `backend/app/guardrails.py`, `backend/app/workflow.py` | Planned | `pytest` sensitive-message handover tests | Immediate `HANDED_OVER` + `HumanReview` record |
-| G5 | No secrets in code/client bundle; webhook secret (`X-Webhook-Secret` constant-time) + explicit allowlisted Next.js Route Handlers | Mandatory | `.gitignore`, `backend/app/api/`, `frontend/src/app/api/` | `.gitignore` done; code pending | `git ls-files` secret check, `pytest` webhook auth 401/200 tests, bundle grep for `BACKEND_API_KEY` | Clean build & auth test output |
+| G5 | No secrets in code/client bundle; webhook secret (`X-Webhook-Secret` constant-time) + explicit allowlisted Next.js Route Handlers | Mandatory | `.gitignore`, `backend/app/api/deps.py`, `frontend/src/app/api/health/route.ts` | Scaffold Verified (`test_health.py`, bundle secret scan); webhook routes pending Phase 3 | `git ls-files` secret check, `pytest` auth 401/200 tests, bundle grep for `BACKEND_API_KEY` | Clean build & auth test output |
 
 ### 2.4 Evaluation Harness (PDF Section 5)
 
