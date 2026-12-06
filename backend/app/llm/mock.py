@@ -18,8 +18,8 @@ BUDGET_PARTIAL_RE = re.compile(
     re.IGNORECASE,
 )
 TIMELINE_EXPLICIT_RE = re.compile(
-    r"\b(?:within\s+\d+\s+(?:day|days|week|weeks|month|months)|"
-    r"in\s+\d+\s+(?:day|days|week|weeks|month|months)|"
+    r"\b(?:within\s+(?:\d+|one|two|three|four)\s+(?:day|days|week|weeks|month|months)|"
+    r"in\s+(?:\d+|one|two|three|four)\s+(?:day|days|week|weeks|month|months)|"
     r"this\s+(?:week|month)|next\s+(?:week|month)|"
     r"by\s+(?:q[1-4]|monday|tuesday|wednesday|thursday|friday|january|february|march|april|"
     r"may|june|july|august|september|october|november|december)|"
@@ -27,7 +27,10 @@ TIMELINE_EXPLICIT_RE = re.compile(
     re.IGNORECASE,
 )
 TIMELINE_VAGUE_RE = re.compile(
-    r"\b(?:soon|next\s+quarter|later\s+this\s+year|few\s+months|eventually|exploring)\b",
+    r"\b(?:wait\s+\d+\s+(?:week|weeks|month|months)|"
+    r"(?:[2-9]|1[0-2]|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+"
+    r"(?:month|months)|"
+    r"soon|next\s+quarter|later\s+this\s+year|few\s+months|eventually|exploring|later)\b",
     re.IGNORECASE,
 )
 DECISION_MAKER_RE = re.compile(

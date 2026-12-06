@@ -17,13 +17,16 @@ from app.dedup import (
     find_or_create_lead_by_identities,
     register_webhook_event_or_replay,
 )
-from app.followups import enqueue_followup_for_action
-from app.guardrails import evaluate_guardrails, mask_pii, mask_pii_in_obj
+from app.fact_history import reconcile_lead_facts
+from app.followups import enqueue_followup_for_action, resolve_supported_recipient
+from app.guardrails import can_send_outbound, evaluate_guardrails, mask_pii, mask_pii_in_obj
 from app.llm.base import (
     SCHEMA_VERSION,
     ExtractionResult,
+    LLMConfigurationError,
     LLMMalformedOutputError,
     LLMProvider,
+    LLMRateLimitError,
     LLMTimeoutError,
 )
 from app.llm.factory import get_llm_provider
@@ -64,6 +67,7 @@ class RoutingAction(StrEnum):
     HUMAN_REVIEW_LOW_CONFIDENCE = "HUMAN_REVIEW_LOW_CONFIDENCE"
     HUMAN_REVIEW_BORDERLINE_HOT = "HUMAN_REVIEW_BORDERLINE_HOT"
     HUMAN_REVIEW_AMBIGUOUS_DUPLICATE = "HUMAN_REVIEW_AMBIGUOUS_DUPLICATE"
+    HUMAN_REVIEW_CONTRADICTION = "HUMAN_REVIEW_CONTRADICTION"
     REQUEST_CLARIFICATION = "REQUEST_CLARIFICATION"
     PROPOSE_CONSULTATION = "PROPOSE_CONSULTATION"
     QUEUE_WARM_FOLLOWUP = "QUEUE_WARM_FOLLOWUP"
@@ -225,6 +229,8 @@ def _derive_review_routing_action(
         return RoutingAction.HUMAN_REVIEW_BORDERLINE_HOT
     if "ambiguous" in reason:
         return RoutingAction.HUMAN_REVIEW_AMBIGUOUS_DUPLICATE
+    if "contradiction" in reason:
+        return RoutingAction.HUMAN_REVIEW_CONTRADICTION
     return RoutingAction.HUMAN_HANDOVER_SENSITIVE
 
 
@@ -297,12 +303,34 @@ def _outcome_from_existing_lead(db: Session, lead: Lead, event_id: str) -> Workf
 
 def _run_extraction_outside_tx(
     canonical: CanonicalLead,
-    provider: LLMProvider,
+    provider: LLMProvider | None,
     prompt_version: str,
     rubric_version: str,
     max_retries: int,
+    config_error: LLMConfigurationError | None = None,
 ) -> tuple[ExtractionResult | None, Exception | None, int, list[_ExtractionAttemptRecord]]:
     """Execute LLM extraction outside any DB transaction with bounded retries."""
+    if config_error is not None or provider is None:
+        err = config_error or LLMConfigurationError("LLM provider is not configured.")
+        return (
+            None,
+            err,
+            1,
+            [
+                _ExtractionAttemptRecord(
+                    provider="unconfigured",
+                    model="unconfigured",
+                    prompt_version=prompt_version,
+                    schema_version=SCHEMA_VERSION,
+                    rubric_version=rubric_version,
+                    extracted_json=None,
+                    valid_output=False,
+                    latency_ms=None,
+                    error=mask_pii(str(err)),
+                )
+            ],
+        )
+
     attempts = 0
     last_error: Exception | None = None
     total_attempts = max(1, 1 + max_retries)
@@ -326,7 +354,23 @@ def _run_extraction_outside_tx(
                 )
             )
             return result, None, attempts, records
-        except (LLMTimeoutError, LLMMalformedOutputError) as exc:
+        except LLMConfigurationError as exc:
+            health = provider.health_check()
+            records.append(
+                _ExtractionAttemptRecord(
+                    provider=health.get("provider", "unconfigured"),
+                    model=health.get("model", "unconfigured"),
+                    prompt_version=prompt_version,
+                    schema_version=SCHEMA_VERSION,
+                    rubric_version=rubric_version,
+                    extracted_json=None,
+                    valid_output=False,
+                    latency_ms=None,
+                    error=mask_pii(str(exc)),
+                )
+            )
+            return None, exc, attempts, records
+        except (LLMTimeoutError, LLMMalformedOutputError, LLMRateLimitError) as exc:
             last_error = exc
             health = provider.health_check()
             records.append(
@@ -421,7 +465,13 @@ def process_inbound_lead(
 ) -> WorkflowOutcome:
     """Staged workflow: short Stage-1 claim -> LLM outside tx -> short Stage-3 persist."""
     cfg = app_settings or get_settings()
-    llm_provider = provider or get_llm_provider(cfg)
+    llm_provider: LLMProvider | None = provider
+    provider_config_error: LLMConfigurationError | None = None
+    if llm_provider is None:
+        try:
+            llm_provider = get_llm_provider(cfg)
+        except LLMConfigurationError as exc:
+            provider_config_error = exc
 
     # 1. Normalize channel payload into CanonicalLead (pure Python)
     norm_result = normalize_payload(source, raw_payload)
@@ -493,6 +543,8 @@ def process_inbound_lead(
         details={
             "source": canonical.source.value,
             "external_event_id": external_event_id,
+            "masked_message": mask_pii(canonical.original_message),
+            "event_timestamp": (canonical.event_timestamp or utcnow()).isoformat(),
             "warnings": norm_result.warnings,
             "is_duplicate_lead": is_duplicate_lead,
         },
@@ -664,6 +716,7 @@ def process_inbound_lead(
         prompt_version=prompt_version,
         rubric_version=cfg.rubric_version,
         max_retries=cfg.llm_max_retries,
+        config_error=provider_config_error,
     )
 
     # ------------------------------------------------------------------
@@ -935,16 +988,95 @@ def process_inbound_lead(
             explanation=f"Extraction failed after {attempts} attempt(s): {extract_err}",
         )
 
-    # Evidence verification + deterministic scoring + routing
+    # Evidence verification + multi-message fact provenance/contradiction check
     cleaned_extracted, unverified_quotes = verify_evidence_quotes(extraction.extracted, canonical)
+    event_ts = canonical.event_timestamp or webhook_event.received_at or utcnow()
+    merged_extracted, stored_extracted_json, conflicts = reconcile_lead_facts(
+        lead.extracted_fields,
+        cleaned_extracted,
+        canonical=canonical,
+        event_id=external_event_id,
+        event_timestamp=event_ts,
+    )
+
+    if conflicts:
+        lead.extracted_fields = stored_extracted_json
+        cancelled = _cancel_active_outbox(
+            db,
+            lead.id,
+            "Cancelled automated follow-up due to CONTRADICTION_DETECTED conflict.",
+        )
+        conflict_summary = "; ".join(str(c["reason"]) for c in conflicts)
+        review = _create_human_review(
+            db,
+            lead.id,
+            f"CONTRADICTION_DETECTED: {conflict_summary}"[:255],
+            ReviewPriority.HIGH,
+        )
+        transition_lead_status(lead, LeadStatus.HANDED_OVER)
+        _record_activity(
+            db,
+            lead.id,
+            activity_type="CONTRADICTION_DETECTED",
+            actor="workflow",
+            description=f"Material conflict detected across messages ({conflict_summary[:180]}).",
+            details={
+                "review_id": review.id,
+                "cancelled_outbox": cancelled,
+                "conflicts": mask_pii_in_obj(conflicts),
+            },
+        )
+        _record_audit(
+            db,
+            lead_id=lead.id,
+            event_id=external_event_id,
+            canonical=canonical,
+            decision="CONTRADICTION_DETECTED",
+            action_taken=RoutingAction.HUMAN_REVIEW_CONTRADICTION.value,
+            actor="workflow",
+            provider=extraction.provider,
+            model=extraction.model,
+            prompt_version=extraction.prompt_version,
+            schema_version=extraction.schema_version,
+            rubric_version=cfg.rubric_version,
+        )
+        webhook_event.processing_status = "COMPLETED"
+        webhook_event.processed_at = utcnow()
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        return WorkflowOutcome(
+            lead_id=lead.id,
+            event_id=external_event_id,
+            source=canonical.source,
+            is_idempotent_replay=False,
+            is_duplicate_lead=is_duplicate_lead,
+            ambiguous_duplicate=ambiguous_duplicate,
+            status=LeadStatus.HANDED_OVER,
+            category=LeadCategory(lead.category) if lead.category else None,
+            score=lead.score,
+            confidence=lead.confidence,
+            routing_action=RoutingAction.HUMAN_REVIEW_CONTRADICTION,
+            review_id=review.id,
+            outbox_id=None,
+            provider=extraction.provider,
+            model=extraction.model,
+            prompt_version=extraction.prompt_version,
+            rubric_version=cfg.rubric_version,
+            is_mock=extraction.is_mock,
+            explanation=f"CONTRADICTION_DETECTED: {conflict_summary}",
+        )
+
     score_result = score_lead(
         canonical,
-        cleaned_extracted,
+        merged_extracted,
         app_settings=cfg,
         unverified_quotes_count=len(unverified_quotes),
     )
 
-    lead.extracted_fields = cleaned_extracted.model_dump()
+    lead.extracted_fields = stored_extracted_json
     lead.score = score_result.score
     lead.category = score_result.category.value
     lead.score_reason = score_result.explanation
@@ -955,7 +1087,7 @@ def process_inbound_lead(
     routing_action, questions, review_id = _decide_route(
         db,
         lead=lead,
-        extracted=cleaned_extracted,
+        extracted=merged_extracted,
         score_result=score_result,
         ambiguous_duplicate=ambiguous_duplicate,
     )
@@ -967,6 +1099,28 @@ def process_inbound_lead(
         questions=questions,
         app_settings=cfg,
     )
+    if (
+        outbox_item is None
+        and routing_action
+        in {
+            RoutingAction.PROPOSE_CONSULTATION,
+            RoutingAction.QUEUE_WARM_FOLLOWUP,
+            RoutingAction.REQUEST_CLARIFICATION,
+        }
+    ):
+        has_rec, _ = resolve_supported_recipient(db, lead, channel=lead.source)
+        allowed_now, _ = can_send_outbound(
+            lead_status=LeadStatus.FOLLOWUP_PENDING.value,
+            consent_status=lead.consent_status,
+            followup_count=lead.followup_count,
+            max_automated_messages=cfg.max_automated_messages,
+            safety_hold=lead.safety_hold,
+            action_name=routing_action.value,
+            has_supported_recipient=has_rec,
+        )
+        if not allowed_now:
+            # No outbox queued due to recipient/consent/cap gate: keep honest SCORED state
+            lead.status = LeadStatus.SCORED.value
 
     _record_activity(
         db,
