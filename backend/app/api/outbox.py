@@ -5,10 +5,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict
+from sqlalchemy import or_
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.api.deps import verify_api_key
+from app.api.deps import escape_like_query, verify_api_key
 from app.config import Settings, get_settings
 from app.database import get_db
 from app.followups import DeliveryRunResult, deliver_pending_outbox, idempotency_fingerprint
@@ -55,13 +56,26 @@ class OutboxListResponse(BaseModel):
 def list_outbox_items(
     db: Annotated[Session, Depends(get_db)],
     status_filter: Annotated[str | None, Query(alias="status")] = None,
+    q: Annotated[str | None, Query(max_length=120)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> OutboxListResponse:
-    """List outbox entries with optional status filter and masked message content."""
+    """List outbox entries with optional status/search filter and masked message content."""
     query = db.query(FollowupOutbox)
     if status_filter:
         query = query.filter(FollowupOutbox.status == status_filter)
+    if q and q.strip():
+        escaped = escape_like_query(q.strip())
+        pattern = f"%{escaped}%"
+        query = query.filter(
+            or_(
+                FollowupOutbox.id.ilike(pattern, escape="\\"),
+                FollowupOutbox.lead_id.ilike(pattern, escape="\\"),
+                FollowupOutbox.action_type.ilike(pattern, escape="\\"),
+                FollowupOutbox.channel.ilike(pattern, escape="\\"),
+                FollowupOutbox.status.ilike(pattern, escape="\\"),
+            )
+        )
     total = query.count()
     rows = query.order_by(FollowupOutbox.created_at.desc()).offset(offset).limit(limit).all()
     return OutboxListResponse(

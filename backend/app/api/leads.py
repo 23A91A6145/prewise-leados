@@ -1,14 +1,15 @@
 """Authenticated CRM lead listing, detail, and explicit safety-hold resolution endpoints."""
 
-from datetime import datetime
-from typing import Annotated, Any
+from datetime import UTC, date, datetime, time
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import or_
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.api.deps import verify_api_key
+from app.api.deps import escape_like_query, verify_api_key
 from app.config import Settings, get_settings
 from app.database import begin_sqlite_write_tx, get_db
 from app.guardrails import (
@@ -77,6 +78,8 @@ class LeadSummaryResponse(BaseModel):
     safety_hold: bool
     safety_hold_reason: str | None
     safety_hold_at: datetime | None
+    latest_activity_type: str | None = None
+    latest_activity_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -186,7 +189,10 @@ class ResolveHoldResponse(BaseModel):
     resolved_at: datetime
 
 
-def _to_summary(lead: Lead) -> LeadSummaryResponse:
+def _to_summary(
+    lead: Lead,
+    latest_activity: tuple[str, datetime] | None = None,
+) -> LeadSummaryResponse:
     return LeadSummaryResponse(
         id=lead.id,
         source=lead.source,
@@ -207,6 +213,8 @@ def _to_summary(lead: Lead) -> LeadSummaryResponse:
         safety_hold=lead.safety_hold,
         safety_hold_reason=mask_pii(lead.safety_hold_reason) if lead.safety_hold_reason else None,
         safety_hold_at=lead.safety_hold_at,
+        latest_activity_type=latest_activity[0] if latest_activity else None,
+        latest_activity_at=latest_activity[1] if latest_activity else None,
         created_at=lead.created_at,
         updated_at=lead.updated_at,
     )
@@ -220,8 +228,15 @@ def list_leads(
     category: Annotated[LeadCategory | None, Query()] = None,
     status_filter: Annotated[LeadStatus | None, Query(alias="status")] = None,
     source: Annotated[LeadSource | None, Query()] = None,
+    created_from: Annotated[date | None, Query()] = None,
+    created_to: Annotated[date | None, Query()] = None,
+    sort_by: Annotated[
+        Literal["created_at", "updated_at", "score", "confidence"], Query()
+    ] = "created_at",
+    sort_dir: Annotated[Literal["asc", "desc"], Query()] = "desc",
+    q: Annotated[str | None, Query(max_length=120)] = None,
 ) -> LeadListResponse:
-    """List persisted CRM leads with pagination and category/status/source filters."""
+    """List persisted CRM leads with pagination, search, sorting, and filters."""
     query = db.query(Lead)
     if category is not None:
         query = query.filter(Lead.category == category.value)
@@ -229,14 +244,55 @@ def list_leads(
         query = query.filter(Lead.status == status_filter.value)
     if source is not None:
         query = query.filter(Lead.source == source.value)
+    if created_from is not None:
+        start_dt = datetime.combine(created_from, time.min, tzinfo=UTC)
+        query = query.filter(Lead.created_at >= start_dt)
+    if created_to is not None:
+        end_dt = datetime.combine(created_to, time.max, tzinfo=UTC)
+        query = query.filter(Lead.created_at <= end_dt)
+    if q and q.strip():
+        escaped = escape_like_query(q.strip())
+        pattern = f"%{escaped}%"
+        query = query.filter(
+            or_(
+                Lead.id.ilike(pattern, escape="\\"),
+                Lead.name.ilike(pattern, escape="\\"),
+                Lead.company.ilike(pattern, escape="\\"),
+                Lead.score_reason.ilike(pattern, escape="\\"),
+                Lead.source.ilike(pattern, escape="\\"),
+            )
+        )
+
+    sort_col_map = {
+        "created_at": Lead.created_at,
+        "updated_at": Lead.updated_at,
+        "score": Lead.score,
+        "confidence": Lead.confidence,
+    }
+    sort_col = sort_col_map[sort_by]
+    order_expr = sort_col.asc() if sort_dir == "asc" else sort_col.desc()
 
     total = query.count()
-    rows = query.order_by(Lead.created_at.desc()).offset(offset).limit(limit).all()
+    rows = query.order_by(order_expr, Lead.created_at.desc()).offset(offset).limit(limit).all()
+
+    latest_by_lead: dict[str, tuple[str, datetime]] = {}
+    if rows:
+        lead_ids = [row.id for row in rows]
+        acts = (
+            db.query(LeadActivity.lead_id, LeadActivity.activity_type, LeadActivity.created_at)
+            .filter(LeadActivity.lead_id.in_(lead_ids))
+            .order_by(LeadActivity.created_at.desc())
+            .all()
+        )
+        for lid, act_type, act_at in acts:
+            if lid not in latest_by_lead:
+                latest_by_lead[lid] = (act_type, act_at)
+
     return LeadListResponse(
         total=total,
         limit=limit,
         offset=offset,
-        items=[_to_summary(row) for row in rows],
+        items=[_to_summary(row, latest_by_lead.get(row.id)) for row in rows],
     )
 
 
@@ -412,6 +468,7 @@ def resolve_safety_hold(
         "low extraction confidence",
         "extraction failed",
         "ambiguous cross-channel",
+        "contradiction_detected",
     )
     for rev in all_reviews:
         lowered_reason = rev.reason.lower()

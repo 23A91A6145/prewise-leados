@@ -67,6 +67,7 @@ ALLOWED_TRANSITIONS: dict[LeadStatus, frozenset[LeadStatus]] = {
     LeadStatus.HANDED_OVER: frozenset(
         {
             LeadStatus.QUALIFYING,
+            LeadStatus.SCORED,
             LeadStatus.FOLLOWUP_PENDING,
             LeadStatus.CLOSED,
             LeadStatus.OPTED_OUT,

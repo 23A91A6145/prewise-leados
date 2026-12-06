@@ -26,6 +26,11 @@ def verify_webhook_secret(
         )
 
 
+def escape_like_query(term: str) -> str:
+    """Escape SQL LIKE wildcards (\\\\, %, _) for safe substring filters."""
+    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def verify_api_key(
     app_settings: Annotated[Settings, Depends(get_settings)],
     x_api_key: Annotated[str | None, Header(alias="X-API-Key")] = None,

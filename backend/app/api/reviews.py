@@ -2,23 +2,25 @@
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import or_
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.api.deps import verify_api_key
+from app.api.deps import escape_like_query, verify_api_key
 from app.config import Settings, get_settings
 from app.database import begin_sqlite_write_tx, get_db
-from app.followups import enqueue_followup_for_action
+from app.followups import enqueue_followup_for_action, resolve_supported_recipient
 from app.guardrails import (
     can_send_outbound,
     is_human_request_reason,
     is_safety_blocked_reason,
     mask_actor,
     mask_pii,
+    mask_pii_in_obj,
 )
 from app.models import AuditLog, FollowupOutbox, HumanReview, Lead, LeadActivity, utcnow
 from app.schemas import ConsentStatus, LeadCategory, LeadStatus, ReviewStatus
@@ -69,11 +71,15 @@ class ReviewSummaryResponse(BaseModel):
 
 
 class ReviewDetailResponse(ReviewSummaryResponse):
-    """Detailed human review record with masked inbound message."""
+    """Detailed human review record with masked inbound message and qualification context."""
 
     masked_original_message: str
     consent_status: str
     followup_count: int
+    lead_score_reason: str | None = None
+    lead_confidence: float | None = None
+    extracted_fields: dict[str, Any] | None = None
+    review_history: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class ReviewListResponse(BaseModel):
@@ -177,6 +183,7 @@ def list_reviews(
     db: Annotated[Session, Depends(get_db)],
     status_filter: Annotated[ReviewStatus | None, Query(alias="status")] = ReviewStatus.PENDING,
     include_all: Annotated[bool, Query()] = False,
+    q: Annotated[str | None, Query(max_length=120)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> ReviewListResponse:
@@ -184,6 +191,16 @@ def list_reviews(
     query = db.query(HumanReview, Lead).join(Lead, HumanReview.lead_id == Lead.id)
     if not include_all and status_filter is not None:
         query = query.filter(HumanReview.status == status_filter.value)
+    if q and q.strip():
+        escaped = escape_like_query(q.strip())
+        pattern = f"%{escaped}%"
+        query = query.filter(
+            or_(
+                HumanReview.id.ilike(pattern, escape="\\"),
+                HumanReview.lead_id.ilike(pattern, escape="\\"),
+                HumanReview.reason.ilike(pattern, escape="\\"),
+            )
+        )
 
     total = query.count()
     rows = query.order_by(HumanReview.created_at.desc()).offset(offset).limit(limit).all()
@@ -215,11 +232,33 @@ def get_review_detail(
 
     review, lead = row
     summary = _to_review_summary(review, lead)
+    history_rows = (
+        db.query(HumanReview)
+        .filter_by(lead_id=lead.id)
+        .order_by(HumanReview.created_at.desc())
+        .all()
+    )
     return ReviewDetailResponse(
         **summary.model_dump(),
         masked_original_message=mask_pii(lead.original_message),
         consent_status=lead.consent_status,
         followup_count=lead.followup_count,
+        lead_score_reason=mask_pii(lead.score_reason) if lead.score_reason else None,
+        lead_confidence=lead.confidence,
+        extracted_fields=mask_pii_in_obj(lead.extracted_fields) if lead.extracted_fields else None,
+        review_history=[
+            {
+                "review_id": h.id,
+                "reason": mask_pii(h.reason),
+                "status": h.status,
+                "priority": h.priority,
+                "masked_assigned_to": mask_actor(h.assigned_to),
+                "reviewer_notes": mask_pii(h.reviewer_notes) if h.reviewer_notes else None,
+                "created_at": h.created_at,
+                "resolved_at": h.resolved_at,
+            }
+            for h in history_rows
+        ],
     )
 
 
@@ -440,48 +479,80 @@ def apply_review_decision(
                 ),
             )
 
-        try:
-            transition_lead_status(lead, LeadStatus.FOLLOWUP_PENDING)
-        except InvalidStateTransitionError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=str(exc),
-            ) from exc
-
-        allowed, block_reason = can_send_outbound(
-            lead_status=lead.status,
-            consent_status=lead.consent_status,
-            followup_count=lead.followup_count,
-            max_automated_messages=app_settings.max_automated_messages,
-            safety_hold=lead.safety_hold,
-        )
-        if not allowed:
-            db.rollback()
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=block_reason or "Outbound authorization check failed.",
-            )
-
         action_name = (
             "PROPOSE_CONSULTATION"
             if lead.category in {LeadCategory.HOT.value, LeadCategory.HOT_BORDERLINE.value}
             else "QUEUE_WARM_FOLLOWUP"
         )
-        outbox_item = enqueue_followup_for_action(
-            db,
-            lead=lead,
+        has_recipient, _ = resolve_supported_recipient(db, lead, channel=lead.source)
+        allowed, block_reason = can_send_outbound(
+            lead_status=LeadStatus.FOLLOWUP_PENDING.value,
+            consent_status=lead.consent_status,
+            followup_count=lead.followup_count,
+            max_automated_messages=app_settings.max_automated_messages,
+            safety_hold=lead.safety_hold,
             action_name=action_name,
-            event_id=f"review:{review.id}",
-            app_settings=app_settings,
+            has_supported_recipient=has_recipient,
         )
-        if outbox_item is None:
-            db.rollback()
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Follow-up could not be enqueued due to message cap or policy restriction.",
+        if not allowed and (not has_recipient or lead.consent_status != "granted"):
+            # Approve the review cleanly while enforcing recipient/consent outbound gates.
+            try:
+                transition_lead_status(lead, LeadStatus.SCORED)
+            except InvalidStateTransitionError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=str(exc),
+                ) from exc
+            review.status = ReviewStatus.APPROVED.value
+            db.add(
+                LeadActivity(
+                    lead_id=lead.id,
+                    activity_type="OUTBOX_BLOCKED",
+                    actor=f"reviewer:{reviewer}",
+                    description=block_reason
+                    or (
+                        "Approved review without automated outbound due to missing "
+                        "consent or recipient."
+                    ),
+                    details={
+                        "review_id": review.id,
+                        "consent_status": lead.consent_status,
+                        "has_supported_recipient": has_recipient,
+                    },
+                )
             )
-        outbox_id = outbox_item.id
-        review.status = ReviewStatus.APPROVED.value
+        else:
+            if not allowed:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=block_reason or "Outbound authorization check failed.",
+                )
+
+            try:
+                transition_lead_status(lead, LeadStatus.FOLLOWUP_PENDING)
+            except InvalidStateTransitionError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=str(exc),
+                ) from exc
+
+            outbox_item = enqueue_followup_for_action(
+                db,
+                lead=lead,
+                action_name=action_name,
+                event_id=f"review:{review.id}",
+                app_settings=app_settings,
+            )
+            if outbox_item is None:
+                db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=(
+                        "Follow-up could not be enqueued due to message cap or policy restriction."
+                    ),
+                )
+            outbox_id = outbox_item.id
+            review.status = ReviewStatus.APPROVED.value
     else:
         pending_items = (
             db.query(FollowupOutbox)

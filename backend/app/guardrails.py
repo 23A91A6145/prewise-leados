@@ -185,6 +185,11 @@ def evaluate_guardrails(
     )
 
 
+MARKETING_FOLLOWUP_ACTIONS = frozenset(
+    {"PROPOSE_CONSULTATION", "QUEUE_WARM_FOLLOWUP", "GENERAL"}
+)
+
+
 def can_send_outbound(
     lead_status: str,
     consent_status: str,
@@ -192,8 +197,10 @@ def can_send_outbound(
     max_automated_messages: int,
     guardrail: GuardrailResult | None = None,
     safety_hold: bool = False,
+    action_name: str | None = None,
+    has_supported_recipient: bool = True,
 ) -> tuple[bool, str | None]:
-    """Deterministically enforce consent, safety hold, state, guardrail, and cap rules."""
+    """Deterministically enforce consent, recipient channel, hold, state, and cap rules."""
     if guardrail is not None and not guardrail.outbound_allowed:
         return False, guardrail.reason or "Blocked by safety guardrail."
     if safety_hold:
@@ -204,6 +211,11 @@ def can_send_outbound(
         return False, "Lead is handed over to human review; automated outbound disabled."
     if lead_status == LeadStatus.CLOSED.value:
         return False, "Lead is closed."
+    if not has_supported_recipient:
+        return False, "No supported recipient channel exists for automated outbound delivery."
+    requires_explicit_consent = action_name is None or action_name in MARKETING_FOLLOWUP_ACTIONS
+    if requires_explicit_consent and consent_status != ConsentStatus.GRANTED.value:
+        return False, "Explicit consent is required before automated marketing follow-up."
     if followup_count >= max_automated_messages:
         return False, f"Automated follow-up limit reached ({max_automated_messages})."
     return True, None

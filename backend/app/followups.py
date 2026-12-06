@@ -15,8 +15,16 @@ from sqlalchemy.orm import Session
 from app.config import Settings, get_settings
 from app.database import begin_sqlite_write_tx
 from app.guardrails import can_send_outbound, contains_pii, mask_pii
-from app.models import AuditLog, FollowupOutbox, Lead, LeadActivity, ProcessingError, utcnow
-from app.schemas import ConsentStatus, LeadStatus
+from app.models import (
+    AuditLog,
+    FollowupOutbox,
+    Lead,
+    LeadActivity,
+    LeadIdentity,
+    ProcessingError,
+    utcnow,
+)
+from app.schemas import ConsentStatus, IdentityType, LeadStatus
 from app.state_machine import transition_lead_status
 
 logger = logging.getLogger(__name__)
@@ -196,6 +204,47 @@ def _find_active_outbox_for_action(
     )
 
 
+def resolve_supported_recipient(
+    db: Session,
+    lead: Lead,
+    channel: str | None = None,
+) -> tuple[bool, str | None]:
+    """Verify the lead has a valid normalized recipient matching an implemented route."""
+    target_channel = (channel or lead.source or "").strip().lower()
+    has_email = bool(lead.email and lead.email.strip())
+    has_phone = bool(lead.phone and lead.phone.strip())
+    has_ig_handle = bool(lead.instagram_handle and lead.instagram_handle.strip())
+
+    if target_channel == "website":
+        if has_email:
+            return True, "email"
+        if has_phone:
+            return True, "phone"
+        return False, None
+
+    if target_channel == "instagram":
+        has_ig_sender = (
+            db.query(LeadIdentity.id)
+            .filter_by(
+                lead_id=lead.id,
+                identity_type=IdentityType.INSTAGRAM_SENDER_ID.value,
+            )
+            .first()
+            is not None
+        )
+        if has_ig_sender:
+            return True, "instagram_sender_id"
+        if has_ig_handle:
+            return True, "instagram_handle"
+        if has_email:
+            return True, "email"
+        if has_phone:
+            return True, "phone"
+        return False, None
+
+    return False, None
+
+
 def enqueue_followup_for_action(
     db: Session,
     lead: Lead,
@@ -217,23 +266,32 @@ def enqueue_followup_for_action(
     if existing is not None:
         return existing
 
-    # 2. Enforce outbound authorization, safety hold, opt-out, & message cap BEFORE reusing/adding
+    # 2. Enforce outbound authorization, recipient channel, consent, hold, opt-out, and cap
+    has_recipient, _recipient_kind = resolve_supported_recipient(db, lead, channel=lead.source)
     allowed, block_reason = can_send_outbound(
         lead_status=lead.status,
         consent_status=lead.consent_status,
         followup_count=lead.followup_count,
         max_automated_messages=cfg.max_automated_messages,
         safety_hold=lead.safety_hold,
+        action_name=action_name,
+        has_supported_recipient=has_recipient,
     )
     if not allowed:
         is_cap = lead.followup_count >= cfg.max_automated_messages
+        is_no_recipient = not has_recipient
         db.add(
             LeadActivity(
                 lead_id=lead.id,
                 activity_type="OUTBOX_BLOCKED",
                 actor="followups",
                 description=block_reason or "Follow-up blocked by outbound guardrail.",
-                details={"action": action_name, "event_id": event_id},
+                details={
+                    "action": action_name,
+                    "event_id": event_id,
+                    "has_supported_recipient": has_recipient,
+                    "consent_status": lead.consent_status,
+                },
             )
         )
         db.add(
@@ -242,7 +300,13 @@ def enqueue_followup_for_action(
                 event_id=event_id,
                 masked_input=mask_pii(lead.original_message),
                 rubric_version=cfg.rubric_version,
-                decision="FOLLOWUP_CAP_REACHED" if is_cap else "OUTBOX_BLOCKED",
+                decision=(
+                    "FOLLOWUP_CAP_REACHED"
+                    if is_cap
+                    else "OUTBOX_NO_RECIPIENT"
+                    if is_no_recipient
+                    else "OUTBOX_BLOCKED"
+                ),
                 action_taken="BLOCKED_CAP" if is_cap else "BLOCKED_OUTBOUND",
                 actor="followups",
             )
@@ -446,12 +510,15 @@ def deliver_pending_outbox(
             )
             continue
 
+        has_recipient, _recipient_kind = resolve_supported_recipient(db, lead, channel=item.channel)
         allowed, block_reason = can_send_outbound(
             lead_status=lead.status,
             consent_status=lead.consent_status,
             followup_count=lead.followup_count,
             max_automated_messages=cfg.max_automated_messages,
             safety_hold=lead.safety_hold,
+            action_name=item.action_type,
+            has_supported_recipient=has_recipient,
         )
         if allowed and lead.status not in ALLOWED_LEAD_STATUSES_FOR_DELIVERY:
             allowed = False
@@ -468,6 +535,8 @@ def deliver_pending_outbox(
                 action_label = "CANCELLED_OPT_OUT"
             elif lead.safety_hold:
                 action_label = "CANCELLED_SAFETY_HOLD"
+            elif not has_recipient:
+                action_label = "CANCELLED_NO_RECIPIENT"
             else:
                 action_label = "CANCELLED_POLICY"
             db.add(

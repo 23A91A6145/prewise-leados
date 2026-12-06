@@ -22,6 +22,10 @@ class LLMMalformedOutputError(ValueError):
     """Raised when an LLM response cannot be parsed or fails Pydantic validation."""
 
 
+class LLMRateLimitError(RuntimeError):
+    """Raised when an LLM provider rejects requests with HTTP 429 rate limiting."""
+
+
 class ExtractionResult(BaseModel):
     """Structured result returned by any LLMProvider implementation."""
 
